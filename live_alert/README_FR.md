@@ -58,7 +58,7 @@ l'exécutable).*
 
 | ✅ Fait | ❌ Ne fait pas |
 |---|---|
-| Surveille en continu jusqu'à **50 pseudos** choisis par toi | N'enregistre pas les LIVE |
+| Surveille en continu jusqu'à **80 pseudos** choisis par toi | N'enregistre pas les LIVE |
 | Notification Windows + son quand un créateur passe en direct | Ne demande aucune clé, aucun abonnement |
 | Clic sur la notification = le LIVE s'ouvre dans le navigateur | Ne se connecte pas à ton compte (sauf si tu ajoutes tes cookies) |
 | **Fenêtre de gestion** : ajouter, coller, supprimer, voir qui est en direct | Ne t'oblige plus à taper dans un fichier `.txt` |
@@ -142,7 +142,7 @@ Une **fenêtre de gestion** s'ouvre, avec la liste de tes créateurs :
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ 3 pseudos · 1 en direct        [Tester] [Vérifier] [Pause]       │
+│ 3/80 pseudos · 1 en direct     [Tester] [Vérifier] [Pause]       │
 ├──────────────────────────────────────────────────────────────────┤
 │ Créateur              État          Détail                        │
 │ @gros_createur_live   EN DIRECT     gros match ce soir            │
@@ -150,7 +150,8 @@ Une **fenêtre de gestion** s'ouvre, avec la liste de tes créateurs :
 │ @football_live_ci     en attente    pas encore vérifié            │
 ├──────────────────────────────────────────────────────────────────┤
 │ Ajouter un pseudo : [____________________] [Ajouter]              │
-│ [Coller une liste…] [Importer un fichier…] [Supprimer] [Quitter]  │
+│ [Coller une liste…] [Importer…] [Supprimer] [Réglages…] [Quitter] │
+│ ☑ Me prévenir des LIVE déjà en cours   ☑ Démarrer avec Windows    │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -183,7 +184,7 @@ Trois boutons suffisent, plus besoin d'ouvrir un fichier :
 Les trois écritures sont acceptées : `nom`, `@nom`, ou l'adresse complète du
 profil. La liste est enregistrée automatiquement, sans redémarrage.
 
-> **Maximum 50 pseudos** (la fenêtre indique « 12/50 »). Au-delà, un message
+> **Maximum 80 pseudos** (la fenêtre indique « 12/80 »). Au-delà, un message
 > te prévient : supprime des lignes (sélection puis « Supprimer », ou touche
 > `Suppr`) avant d'en ajouter d'autres.
 
@@ -191,7 +192,7 @@ profil. La liste est enregistrée automatiquement, sans redémarrage.
 `channels.txt` reste utilisable : menu de l'icône → « Ouvrir la liste des
 pseudos ». Il est relu tout seul.*
 
-> **Maximum 50 pseudos.** Au-delà, les suivants sont ignorés (le journal
+> **Maximum 80 pseudos.** Au-delà, les suivants sont ignorés (le journal
 > l'indique). **Où trouver la liste de tes créateurs : voir § 4.**
 
 ---
@@ -264,7 +265,7 @@ défilement de la page web.
 > paramètres »** — c'est la catégorie qui contient tes abonnements. Inutile de
 > cocher « Tout sélectionner » (archive plus grosse, préparation plus longue).
 > L'import ne retient que **les créateurs que tu suis** : tes abonnés et ton
-> propre compte sont ignorés, pour ne pas gaspiller les 50 places.
+> propre compte sont ignorés, pour ne pas gaspiller les places.
 
 ### Méthode C — à la main
 
@@ -295,13 +296,15 @@ Colle n'importe quoi (page entière, liste d'adresses, morceau de JSON) dans
 | Message | Cause | Solution |
 |---|---|---|
 | `Aucun nouveau pseudo à ajouter` | Le fichier ne contient pas de pseudos reconnaissables | Vérifie qu'il s'agit bien de la liste (les noms affichés seuls ne suffisent pas), ou du bon `.json` |
-| `La liste est déjà pleine` | 50 pseudos maximum | Retire des lignes de `channels.txt` |
+| `La liste est déjà pleine` | 80 pseudos maximum | Supprime des lignes, ou augmente le plafond dans « Réglages… » |
 | Le glisser-déposer ne fait rien | Windows bloque parfois le dépôt sur un `.bat` | Colle directement dans `channels.txt` (méthode C) |
 | Uniquement des abonnés trouvés | Mauvais fichier / export sans la liste d'abonnements | Recoche « Profil et paramètres » et redemande l'export, ou utilise la méthode A |
 
 > **Conseil de sélection** : garde en priorité les créateurs qui font des
-> LIVE souvent. 50 places suffisent largement ; au-delà, la limite existe
-> pour que TikTok ne bloque pas ton adresse IP.
+> LIVE souvent. Tu disposes de 80 places (jusqu'à 200 dans « Réglages… »),
+> mais plus la liste est longue, plus un tour complet est lent et plus
+> TikTok risque de limiter ta connexion. Jusqu'à ~75 créateurs, tu restes
+> prévenu en moins de 3 minutes.
 
 ## 5. Vérifier que tout marche vraiment
 
@@ -338,7 +341,7 @@ Clic droit sur l'icône (ou clic gauche : « Vérifier maintenant ») :
 | **Vérifier maintenant** | Force un contrôle immédiat |
 | **Ouvrir la liste des pseudos** | Ouvre `channels.txt` (utile pour copier la liste ailleurs) |
 | **Ouvrir le journal** | Ouvre `livealert.log` (historique technique) |
-| **Ouvrir les réglages** | Ouvre `config.json` (voir § 8) |
+| **Réglages…** | Ouvre la fenêtre de réglages (voir § 8) |
 | **Tester une notification** | Envoie un toast de démonstration |
 | **Mettre en pause** | Suspend la surveillance (icône grise) |
 | **Quitter** | Ferme LiveAlert |
@@ -373,7 +376,26 @@ Couleurs de l'icône :
 
 ---
 
-## 8. Réglages (`config.json`)
+## 8. Réglages
+
+### Par la fenêtre (recommandé)
+
+Bouton **« Réglages… »** dans la fenêtre (ou clic droit sur l'icône →
+« Réglages… »). Tout se fait à la souris, sans fichier :
+
+| Réglage | Ce que ça change |
+|---|---|
+| **Rythme des vérifications** | 2 / 3 / 5 / 10 minutes. Plus c'est lent, moins TikTok risque de bloquer |
+| **Nombre maximum de créateurs** | 80 par défaut, jusqu'à 200 (voir la note ci-dessous) |
+| **Son avec la notification** | le « ding » de Windows |
+| **Ouvrir le LIVE au clic** | cliquer sur le toast ouvre le direct dans le navigateur |
+
+### Le fichier `config.json` (avancé)
+
+Les réglages sont enregistrés dans `config.json`, à côté du programme. Tu n'as
+**pas** besoin de l'ouvrir : c'est la fenêtre qui l'écrit. Il ne sert qu'à
+voir ou modifier les options qui n'ont pas de case (blocage TikTok, cookies,
+etc.).
 
 Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 **quitte et relance** LiveAlert (icône → Quitter, puis raccourci du Bureau).
@@ -381,7 +403,7 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 ```json
 {
   "check_interval_seconds": 180,
-  "max_channels": 50,
+  "max_channels": 80,
   "region": "CH",
   "confirm_with_webcast": true,
   "use_tikrec_fallback": true,
@@ -398,7 +420,7 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 | Réglage | Signification | Conseil |
 |---|---|---|
 | `check_interval_seconds` | Secondes entre deux tours complets | 180 (3 min) = bon équilibre. Ne descends pas sous 120. |
-| `max_channels` | Nombre max de pseudos | 50 |
+| `max_channels` | Nombre max de pseudos | 80 (réglable dans la fenêtre) |
 | `region` | Région envoyée à TikTok pour une vérification de secours | laisse `CH` |
 | `confirm_with_webcast` | Double-vérifie quand la page est ambiguë | `true` (évite les fausses alertes) |
 | `use_tikrec_fallback` | Utilise le service gratuit tikrec.com **seulement** si la lecture directe échoue | `true` ; `false` = 100 % sans tiers |
@@ -409,7 +431,7 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 | `request_delay_seconds` / `..._jitter_seconds` | Pause (aléatoire) entre deux pseudos | laisse tel quel : c'est ce qui évite le blocage |
 | `waf_max_backoff_seconds` | Attente maximum si TikTok bloque | 1800 (30 min) |
 
-> Le programme impose lui-même un rythme minimum : avec 50 pseudos, un tour
+> Le programme impose lui-même un rythme minimum : avec 80 pseudos, un tour
 > prend environ 1 minute, donc il ne descendra jamais sous ~2 minutes même
 > si tu mets `60`.
 
@@ -499,7 +521,7 @@ TikTok limite les requêtes qui viennent de ton adresse IP. C'est temporaire.
 
 1. **Ne fais rien** : le programme attend de 1 à 30 minutes, puis reprend.
 2. Augmente `check_interval_seconds` à `300` (5 min).
-3. Réduis le nombre de pseudos (30 au lieu de 50).
+3. Réduis le nombre de pseudos (30 au lieu de 80).
 4. Solution radicale et efficace : un VPN gratuit (ProtonVPN, Windscribe)
    change ton adresse IP. À utiliser seulement si les blocages sont
    quotidiens.
@@ -581,7 +603,7 @@ Supprime le dossier **`.venv`** dans `C:\LiveAlert`, puis relance
 | Moment | Mémoire | Processeur |
 |---|---|---|
 | Au repos (entre deux tours) | ~55–70 Mo | ~0 % |
-| Pendant un tour de 50 pseudos | ~70–90 Mo | quelques % par rafale |
+| Pendant un tour de 80 pseudos | ~70–90 Mo | quelques % par rafale |
 | Pendant une notification | + un pic de ~0,5 s | négligeable |
 
 Sur un Core 2 Duo / 6 Go, c'est l'ordre de grandeur d'un onglet de

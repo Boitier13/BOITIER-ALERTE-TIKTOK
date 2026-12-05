@@ -35,7 +35,24 @@ def open_path(path: Path) -> None:
         get_logger().warning(f"Impossible d'ouvrir {path} : {exc!r}")
 
 
-def build_icon(monitor, notifier, open_window=None, hooks: list | None = None):
+def open_text(path: Path) -> None:
+    """Ouvre un fichier texte dans le Bloc-notes (jamais dans un IDE)."""
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.Popen(["notepad.exe", str(path)])
+        else:
+            open_path(path)
+    except Exception:
+        open_path(path)
+
+
+def build_icon(
+    monitor,
+    notifier,
+    open_window=None,
+    hooks: list | None = None,
+    open_settings=None,
+):
     """Construit l'icône (sans la lancer). ``open_window`` = rappel facultatif."""
     import pystray
 
@@ -99,10 +116,16 @@ def build_icon(monitor, notifier, open_window=None, hooks: list | None = None):
         open_path(path)
 
     def on_open_log(_icon, _item) -> None:
-        open_path(log_path())
+        open_text(log_path())
 
-    def on_open_config(_icon, _item) -> None:
-        open_path(config_path())
+    def on_open_settings(_icon, _item) -> None:
+        if open_settings:
+            try:
+                open_settings()
+                return
+            except Exception as exc:
+                log.debug(f"Réglages indisponibles : {exc!r}")
+        open_text(config_path())
 
     def on_quit(_icon, _item) -> None:
         log.info("Fermeture demandée depuis l'icône.")
@@ -143,7 +166,10 @@ def build_icon(monitor, notifier, open_window=None, hooks: list | None = None):
             pystray.MenuItem("Vérifier maintenant", on_check_now, default=True),
             pystray.MenuItem("Ouvrir la liste des pseudos", on_open_channels),
             pystray.MenuItem("Ouvrir le journal", on_open_log),
-            pystray.MenuItem("Ouvrir les réglages", on_open_config),
+            pystray.MenuItem(
+                "Réglages…" if open_settings else "Ouvrir les réglages",
+                on_open_settings,
+            ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Tester une notification", on_test),
             pystray.MenuItem(

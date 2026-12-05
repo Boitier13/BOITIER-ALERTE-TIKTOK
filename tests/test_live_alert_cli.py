@@ -175,7 +175,7 @@ def test_import_from_json_export(workspace, capsys):
     assert cli.main(["--import", str(export)]) == 0
     output = capsys.readouterr().out
     assert "2 pseudos ajoutés" in output
-    assert "Total : 2/50" in output
+    assert f"Total : 2/{settings.Config().max_channels}" in output
     content = (workspace / "channels.txt").read_text(encoding="utf-8")
     assert "@fan_uno" in content and "@fan_dos" in content
 
@@ -187,7 +187,7 @@ def test_import_skips_already_known_pseudos(workspace, capsys):
     cli.main(["--import", str(source)])
     output = capsys.readouterr().out
     assert "1 pseudo ajouté" in output
-    assert "Total : 2/50" in output
+    assert f"Total : 2/{settings.Config().max_channels}" in output
 
 
 def test_import_respects_max_channels(workspace, capsys):

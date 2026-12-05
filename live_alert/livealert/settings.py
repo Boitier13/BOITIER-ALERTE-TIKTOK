@@ -14,9 +14,12 @@ APP_TITLE = "LiveAlert TikTok"
 
 # Toutes les valeurs modifiables sont aussi écrites dans config.json pour que
 # l'utilisateur puisse les voir et les changer sans lire le code.
+CONFIG_VERSION = 2
+
 DEFAULT_CONFIG: dict = {
     "check_interval_seconds": 180,
-    "max_channels": 50,
+    "config_version": 2,
+    "max_channels": 80,
     "region": "CH",
     "confirm_with_webcast": True,
     "use_tikrec_fallback": True,
@@ -129,7 +132,8 @@ class Config:
     """Réglages de l'application, avec des valeurs par défaut sûres."""
 
     check_interval_seconds: int = 180
-    max_channels: int = 50
+    config_version: int = 2
+    max_channels: int = 80
     region: str = "CH"
     confirm_with_webcast: bool = True
     use_tikrec_fallback: bool = True
@@ -199,6 +203,17 @@ def load_config(path: Path | None = None) -> Config:
     for key, default in DEFAULT_CONFIG.items():
         values[key] = _coerce(raw.get(key, default), default)
 
+    # Migration 1.3.0 : le plafond était de 50 et n'était pas réglable dans
+    # l'interface. On l'élève à 80 une seule fois ; ensuite, le choix de
+    # l'utilisateur (fenêtre « Réglages ») est respecté.
+    stored_version = raw.get("config_version")
+    if not isinstance(stored_version, int) or stored_version < CONFIG_VERSION:
+        # On ne touche pas à une valeur choisie exprès (ex. 10 pour tester) :
+        # on n'élève que l'ancienne valeur par défaut, restée intacte.
+        if raw.get("max_channels") in (None, 50):
+            values["max_channels"] = DEFAULT_CONFIG["max_channels"]
+        values["config_version"] = CONFIG_VERSION
+
     config = Config(**values)
 
     # (Ré)écrit le fichier : l'utilisateur voit tous les réglages et les
@@ -228,7 +243,7 @@ class ChannelList:
     truncated: int = 0
 
 
-def normalize_channels(text: str, max_channels: int = 50) -> ChannelList:
+def normalize_channels(text: str, max_channels: int = 80) -> ChannelList:
     """Transforme un texte libre en liste de pseudos propres.
 
     Accepte ``@pseudo``, ``pseudo``, ``https://www.tiktok.com/@pseudo``,
@@ -278,7 +293,7 @@ def normalize_channels(text: str, max_channels: int = 50) -> ChannelList:
     return result
 
 
-def load_channels(max_channels: int = 50, path: Path | None = None) -> ChannelList:
+def load_channels(max_channels: int = 80, path: Path | None = None) -> ChannelList:
     path = path or channels_path()
     if not path.exists():
         return ChannelList()
@@ -374,7 +389,7 @@ def _listing_from_names(names, max_channels: int) -> ChannelList:
     return listing
 
 
-def extract_usernames(text: str, max_channels: int = 50) -> ChannelList:
+def extract_usernames(text: str, max_channels: int = 80) -> ChannelList:
     """Extrait des pseudos d'un texte libre **ou** d'un export JSON de TikTok.
 
     Utilisé par ``--import`` : on peut lui donner la page des abonnements
@@ -434,7 +449,7 @@ CHANNELS_TEMPLATE = """\
 #        https://www.tiktok.com/@charlidamelio
 #
 #  3. Les lignes qui commencent par # sont ignorées (ce sont des commentaires).
-#  4. Maximum 50 pseudos.
+#  4. Maximum 80 pseudos.
 #  5. Enregistre le fichier : LiveAlert le relit tout seul au tour suivant.
 #     (Menu de l'icône -> "Vérifier maintenant" pour ne pas attendre.)
 #

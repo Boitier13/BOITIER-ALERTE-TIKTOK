@@ -747,7 +747,13 @@ def command_app(args) -> int:
             tray.run(monitor, notifier)
             return 0
 
-        icon = tray.build_icon(monitor, notifier, open_window=window.show, hooks=hooks)
+        icon = tray.build_icon(
+            monitor,
+            notifier,
+            open_window=window.show,
+            hooks=hooks,
+            open_settings=window.open_settings,
+        )
 
         def quit_all() -> None:
             monitor.stop()

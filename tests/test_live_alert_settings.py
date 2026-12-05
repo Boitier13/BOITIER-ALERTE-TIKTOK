@@ -101,7 +101,7 @@ def test_load_config_survives_broken_json(tmp_path):
     path.write_text("{ceci n'est pas du json", encoding="utf-8")
     config = load_config(path)
     assert isinstance(config, Config)
-    assert config.max_channels == 50
+    assert config.max_channels == Config().max_channels
 
 
 def test_extract_usernames_from_tiktok_json_export():
@@ -190,3 +190,27 @@ def test_alert_cooldown_is_coerced_to_int(tmp_path):
     config = load_config(path)
     assert config.alert_cooldown_hours == 3
     assert isinstance(config.alert_cooldown_hours, int)
+
+
+def test_old_default_cap_is_raised_to_80(tmp_path):
+    """config.json de la 1.2.x : max_channels 50 resté par défaut -> 80."""
+    path = tmp_path / "config.json"
+    path.write_text('{"max_channels": 50}', encoding="utf-8")
+    config = load_config(path)
+    assert config.max_channels == 80
+    assert config.config_version == 2
+
+
+def test_a_deliberate_small_cap_is_kept(tmp_path):
+    """Une valeur choisie exprès (10) ne doit pas être écrasée."""
+    path = tmp_path / "config.json"
+    path.write_text('{"max_channels": 10}', encoding="utf-8")
+    config = load_config(path)
+    assert config.max_channels == 10
+    assert config.config_version == 2
+
+
+def test_a_custom_cap_on_a_recent_config_is_kept(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"config_version": 2, "max_channels": 120}', encoding="utf-8")
+    assert load_config(path).max_channels == 120

@@ -20,7 +20,6 @@ from livealert import autostart
 from livealert.logbook import get_logger
 from livealert.settings import (
     APP_TITLE,
-    config_path,
     extract_usernames,
     icon_ico_path,
     log_path,
@@ -91,6 +90,7 @@ class Window:
         self._queue: queue.Queue = queue.Queue()
         self._closed_hint_shown = False
         self._closing = False
+        self._settings_win = None
 
         self.root = tk.Tk()
         self.root.title(f"{APP_TITLE} — gestion")
@@ -167,7 +167,9 @@ class Window:
             row=0, column=2
         )
 
-        self.hint_var = tk.StringVar(value="Maximum 50 pseudos.")
+        self.hint_var = tk.StringVar(
+            value=f"Maximum {self.config.max_channels} pseudos."
+        )
         ttk.Label(bottom, textvariable=self.hint_var, foreground=COLOR_IDLE).grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(4, 8)
         )
@@ -190,7 +192,7 @@ class Window:
         ttk.Button(buttons, text="Journal", command=self._open_log).pack(
             side="right", padx=6
         )
-        ttk.Button(buttons, text="Réglages", command=self._open_config).pack(
+        ttk.Button(buttons, text="Réglages…", command=self._settings_dialog).pack(
             side="right"
         )
 
@@ -230,6 +232,8 @@ class Window:
                     self._show_now()
                 elif event == "refresh":
                     self._refresh()
+                elif event == "settings":
+                    self._settings_dialog()
         except queue.Empty:
             pass
         except Exception as exc:
@@ -641,15 +645,132 @@ class Window:
         except Exception as exc:
             self.log.warning(f"Ouverture du LIVE impossible : {exc!r}")
 
+    INTERVALS = (
+        (120, "2 minutes — plus réactif"),
+        (180, "3 minutes — recommandé"),
+        (300, "5 minutes — plus discret"),
+        (600, "10 minutes — très discret"),
+    )
+
+    def _settings_dialog(self) -> None:
+        """Réglages dans l'application (plus de fichier .json à ouvrir)."""
+        tk, ttk = self.tk, self.ttk
+        config = self.config
+
+        existing = self._settings_win
+        if existing is not None:
+            try:
+                existing.lift()
+                existing.focus_force()
+                return
+            except Exception:
+                self._settings_win = None
+
+        top = tk.Toplevel(self.root)
+        self._settings_win = top
+        top.title("Réglages")
+        top.geometry("560x430")
+        top.transient(self.root)
+
+        body = ttk.Frame(top, padding=14)
+        body.pack(fill="both", expand=True)
+
+        ttk.Label(
+            body, text="Rythme des vérifications", font=("Segoe UI", 10, "bold")
+        ).pack(anchor="w")
+        labels = [label for _value, label in self.INTERVALS]
+        by_label = {label: value for value, label in self.INTERVALS}
+        closest = min(
+            self.INTERVALS,
+            key=lambda item: abs(item[0] - config.check_interval_seconds),
+        )[1]
+        interval_var = tk.StringVar(value=closest)
+        ttk.Combobox(
+            body,
+            textvariable=interval_var,
+            values=labels,
+            state="readonly",
+            width=34,
+        ).pack(anchor="w", pady=(4, 2))
+        ttk.Label(
+            body,
+            text="Plus le rythme est lent, moins TikTok risque de bloquer ta connexion.",
+            foreground=COLOR_IDLE,
+        ).pack(anchor="w", pady=(0, 14))
+
+        watched = len(self.monitor.channels)
+        ttk.Label(
+            body, text="Nombre maximum de créateurs", font=("Segoe UI", 10, "bold")
+        ).pack(anchor="w")
+        floor = max(10, watched)
+        cap_var = tk.IntVar(value=max(config.max_channels, floor))
+        ttk.Spinbox(
+            body, from_=floor, to=200, increment=10, textvariable=cap_var, width=8
+        ).pack(anchor="w", pady=(4, 2))
+        ttk.Label(
+            body,
+            text=(
+                f"Tu en surveilles {watched} actuellement. "
+                "Au-delà de ~75, un tour complet prend plus de 3 minutes."
+            ),
+            foreground=COLOR_IDLE,
+        ).pack(anchor="w", pady=(0, 14))
+
+        sound_var = tk.BooleanVar(value=bool(config.notification_sound))
+        click_var = tk.BooleanVar(value=bool(config.open_live_on_click))
+        ttk.Checkbutton(
+            body, text="Jouer un son avec la notification", variable=sound_var
+        ).pack(anchor="w", pady=2)
+        ttk.Checkbutton(
+            body,
+            text="Ouvrir le LIVE quand je clique sur la notification",
+            variable=click_var,
+        ).pack(anchor="w", pady=2)
+
+        bar = ttk.Frame(top, padding=(14, 0, 14, 14))
+        bar.pack(fill="x")
+
+        def close() -> None:
+            self._settings_win = None
+            top.destroy()
+
+        def save_settings() -> None:
+            config.check_interval_seconds = int(
+                by_label.get(interval_var.get(), config.check_interval_seconds)
+            )
+            try:
+                cap = int(float(cap_var.get()))
+            except Exception:
+                cap = config.max_channels
+            config.max_channels = max(floor, min(200, cap))
+            config.notification_sound = bool(sound_var.get())
+            config.open_live_on_click = bool(click_var.get())
+            try:
+                save_config(config)
+            except OSError as exc:
+                self.messagebox.showwarning(
+                    "Réglages", f"Impossible d'enregistrer : {exc}"
+                )
+                return
+            if watched < config.max_channels:
+                self.monitor.reload_channels(force=True)
+            self._queue.put("refresh")
+            self.log.info(
+                f"Réglages enregistrés : {config.check_interval_seconds}s, "
+                f"max {config.max_channels}, son {config.notification_sound}, "
+                f"clic {config.open_live_on_click}."
+            )
+            close()
+
+        ttk.Button(bar, text="Enregistrer", command=save_settings).pack(side="right")
+        ttk.Button(bar, text="Annuler", command=close).pack(side="right", padx=6)
+        top.protocol("WM_DELETE_WINDOW", close)
+        top.focus_force()
+
     def _open_log(self) -> None:
-        from livealert.tray import open_path
+        from livealert.tray import open_text
 
-        open_path(log_path())
-
-    def _open_config(self) -> None:
-        from livealert.tray import open_path
-
-        open_path(config_path())
+        open_text(log_path())
 
     # -- fermeture ---------------------------------------------------------
 
@@ -698,6 +819,10 @@ class Window:
 
     def notify_change(self) -> None:
         self._queue.put("refresh")
+
+    def open_settings(self) -> None:
+        """Ouvre la fenêtre de réglages (appelable depuis un autre thread)."""
+        self._queue.put("settings")
 
     def mainloop(self) -> None:
         try:
