@@ -47,6 +47,8 @@ jobs:
       - name: Construire LiveAlert.exe
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Continue'
+          "PyInstaller build $(Get-Date -Format o)" | Out-File build.log
           $pyinstallerArgs = @(
             '-m', 'PyInstaller',
             '--noconfirm', '--clean', '--onefile', '--windowed',
@@ -62,7 +64,7 @@ jobs:
             '--log-level', 'INFO',
             'live_alert/LiveAlert.pyw'
           )
-          python @pyinstallerArgs 2>&1 | Tee-Object -FilePath build.log
+          python @pyinstallerArgs *>&1 | Tee-Object -FilePath build.log -Append
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller a echoue (code $LASTEXITCODE)" }
 
       - name: Auto-test de l'exécutable
@@ -114,11 +116,22 @@ jobs:
           TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          $parts = @('Build LiveAlert.exe en echec.')
-          $parts += '```text'
-          if (Test-Path build.log) { $parts += (Get-Content build.log -Tail 150 -Raw) }
-          if (Test-Path dist\selftest.txt) { $parts += (Get-Content dist\selftest.txt -Raw) }
-          $parts += '```'
-          $payload = @{ body = ($parts -join "`n") } | ConvertTo-Json -Depth 4
+          $blocks = @('Build LiveAlert.exe en echec.', '```text')
+          if (Test-Path build.log) {
+            $blocks += ((Get-Content build.log) | Select-Object -Last 150) -join "`n"
+          } else {
+            $blocks += '(aucun build.log)'
+          }
+          if (Test-Path dist\selftest.txt) {
+            $blocks += ((Get-Content dist\selftest.txt) -join "`n")
+          }
+          $blocks += '```'
+          $body = $blocks -join "`n"
+          Write-Host $body
+          $payload = @{ body = $body } | ConvertTo-Json -Depth 4
           $headers = @{ Authorization = "Bearer $env:TOKEN"; Accept = 'application/vnd.github+json' }
-          Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/issues/1/comments" -Method Post -Headers $headers -Body $payload -ContentType 'application/json'
+          try {
+            Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/issues/1/comments" -Method Post -Headers $headers -Body $payload -ContentType 'application/json' | Out-Null
+          } catch {
+            Write-Host "API refusee : $($_.Exception.Message)"
+          }
