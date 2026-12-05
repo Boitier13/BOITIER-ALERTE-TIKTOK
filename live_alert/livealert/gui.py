@@ -355,7 +355,145 @@ class Window:
                 "Écritures acceptées : @nom, nom, ou l'adresse complète du profil.",
             )
             return
-        self._add_names(listing.channels)
+
+        # Un seul nom tapé à la main : on l'ajoute directement.
+        # Un fichier ou une page collée : on montre la liste et on laisse choisir.
+        if len(listing.channels) == 1:
+            self._add_names(listing.channels)
+            return
+
+        try:
+            chosen = self._choose_names(listing.channels, list(self.monitor.channels))
+        except Exception as exc:
+            self.log.warning(f"Écran de choix indisponible ({exc!r}) : ajout direct.")
+            chosen = list(listing.channels)
+
+        if chosen is None:  # l'utilisateur a annulé
+            return
+        if not chosen:
+            self.messagebox.showinfo(
+                "Ajout", "Aucun nom sélectionné : rien n'a été ajouté."
+            )
+            return
+        self._add_names(chosen)
+
+    def _choose_names(self, names: list[str], already: list[str]) -> list[str] | None:
+        """Demande quels créateurs ajouter. None = annulé.
+
+        Indispensable après un export TikTok : la liste peut contenir des
+        centaines de comptes pour 50 places.
+        """
+        tk, ttk = self.tk, self.ttk
+        known = {name.lstrip("@").strip().lower() for name in already}
+        free_slots = max(0, self.config.max_channels - len(already))
+
+        top = tk.Toplevel(self.root)
+        top.title("Qui veux-tu surveiller ?")
+        top.geometry("620x500")
+        top.minsize(480, 320)
+        top.transient(self.root)
+
+        ttk.Label(
+            top,
+            text=(
+                f"{len(names)} créateur(s) trouvé(s) — "
+                f"{free_slots} place(s) libre(s) sur {self.config.max_channels}."
+            ),
+            font=("Segoe UI", 10, "bold"),
+        ).pack(anchor="w", padx=12, pady=(12, 2))
+        ttk.Label(
+            top,
+            text=(
+                "Clique sur les noms à ajouter : Ctrl+clic pour en prendre "
+                "plusieurs, Maj+clic pour une suite. Double-clic = ajouter."
+            ),
+            foreground=COLOR_IDLE,
+        ).pack(anchor="w", padx=12, pady=(0, 8))
+
+        frame = ttk.Frame(top)
+        frame.pack(fill="both", expand=True, padx=12)
+        tree = ttk.Treeview(
+            frame,
+            columns=("nom", "etat"),
+            show="headings",
+            selectmode="extended",
+            height=14,
+        )
+        tree.heading("nom", text="Créateur")
+        tree.heading("etat", text="")
+        tree.column("nom", width=300, anchor="w")
+        tree.column("etat", width=230, anchor="w")
+        tree.tag_configure("known", foreground=COLOR_IDLE)
+        tree.tag_configure("live", foreground=COLOR_LIVE)
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+        rows: dict[str, str] = {}
+        known_count = 0
+        free_names: list[str] = []
+        for name in names:
+            key = name.lstrip("@").strip().lower()
+            if key in known:
+                label, tags = "déjà surveillé", ("known",)
+                known_count += 1
+            else:
+                label, tags = "", ()
+                free_names.append(name)
+            rows[tree.insert("", "end", values=(f"@{name}", label), tags=tags)] = name
+
+        result: dict[str, list[str] | None] = {"value": None}
+
+        def select_all() -> None:
+            tree.selection_set(
+                [
+                    iid
+                    for iid, name in rows.items()
+                    if name.lstrip("@").strip().lower() not in known
+                ][:free_slots]
+            )
+
+        def confirm(_event=None) -> None:
+            result["value"] = [
+                rows[iid]
+                for iid in tree.selection()
+                if rows[iid].lstrip("@").strip().lower() not in known
+            ]
+            top.destroy()
+
+        bar = ttk.Frame(top)
+        bar.pack(fill="x", padx=12, pady=12)
+        ttk.Label(
+            bar,
+            text=(
+                f"{known_count} déjà dans ta liste."
+                if known_count
+                else "Aucun n'est encore dans ta liste."
+            ),
+            foreground=COLOR_IDLE,
+        ).pack(side="left")
+        ttk.Button(bar, text="Ajouter la sélection", command=confirm).pack(side="right")
+        ttk.Button(bar, text="Annuler", command=top.destroy).pack(side="right", padx=6)
+        ttk.Button(bar, text="Tout prendre", command=select_all).pack(
+            side="right", padx=(0, 6)
+        )
+
+        tree.bind("<Double-1>", confirm)
+        tree.focus_set()
+        # Si tout tient dans les places libres, on pré-sélectionne (valider
+        # = tout prendre). Sinon on ne coche rien : c'est à toi de choisir.
+        if free_names and len(free_names) <= free_slots:
+            tree.selection_set(
+                [
+                    iid
+                    for iid, name in rows.items()
+                    if name.lstrip("@").strip().lower() not in known
+                ]
+            )
+        top.grab_set()
+        self.root.wait_window(top)
+        return result["value"]
 
     def _add_names(self, names: list[str]) -> None:
         current = list(self.monitor.channels)

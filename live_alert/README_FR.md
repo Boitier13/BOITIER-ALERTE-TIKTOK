@@ -173,6 +173,11 @@ Trois boutons suffisent, plus besoin d'ouvrir un fichier :
   est ignoré.
 - **Importer un fichier…** : choisis l'export TikTok `.json` ou un fichier
   texte ; même résultat.
+- Dans les deux cas, une fenêtre **« Qui veux-tu surveiller ? »** s'ouvre :
+  elle liste tout ce qui a été trouvé, marque ce que tu suis déjà, et tu
+  choisis avec `Ctrl+clic` (ou **« Tout prendre »**, qui s'arrête aux places
+  libres). Un seul nom tapé à la main s'ajoute directement, sans cette
+  fenêtre.
 - **Champ « Ajouter un pseudo »** : pour un seul nom, valide avec `Entrée`.
 
 Les trois écritures sont acceptées : `nom`, `@nom`, ou l'adresse complète du
@@ -232,8 +237,9 @@ Ensuite, tu choisis :
 5. Sur la page, `Ctrl+A` puis `Ctrl+C`.
 6. Dans la fenêtre de LiveAlert, clique sur **« Coller une liste… »** : le
    texte est déjà là (`Ctrl+V` si besoin), clique sur « Ajouter ces pseudos ».
-7. La liste s'affiche avec une case par personne : garde celles qui
-   t'intéressent, supprime les autres (« Supprimer la sélection »).
+7. Une fenêtre **« Qui veux-tu surveiller ? »** liste tous les créateurs
+   trouvés : sélectionne celles qui t'intéressent (`Ctrl+clic`), puis
+   « Ajouter la sélection ». Rien n'est ajouté sans ton accord.
 
 *Variante sans la fenêtre :* enregistre la copie dans un fichier texte et
 glisse-le sur `4-Voir-ma-liste.bat` (affichage seul) ou
