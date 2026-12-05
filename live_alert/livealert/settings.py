@@ -1,0 +1,293 @@
+"""Réglages (config.json) et liste des pseudos (channels.txt)."""
+
+from __future__ import annotations
+
+import json
+import random
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+APP_NAME = "LiveAlert"
+APP_TITLE = "LiveAlert TikTok"
+
+# Toutes les valeurs modifiables sont aussi écrites dans config.json pour que
+# l'utilisateur puisse les voir et les changer sans lire le code.
+DEFAULT_CONFIG: dict = {
+    "check_interval_seconds": 180,
+    "max_channels": 50,
+    "region": "CH",
+    "confirm_with_webcast": True,
+    "use_tikrec_fallback": True,
+    "open_live_on_click": True,
+    "notification_sound": True,
+    "request_delay_seconds": 0.9,
+    "request_delay_jitter_seconds": 0.8,
+    "waf_max_backoff_seconds": 1800,
+}
+
+DEFAULTS_TEXT = {
+    "check_interval_seconds": "Temps entre deux tours de surveillance, en secondes.",
+    "max_channels": "Nombre maximum de pseudos surveillés.",
+    "region": "Région envoyée à TikTok (CH = valeur utilisée par le projet d'origine).",
+    "confirm_with_webcast": "Vérifie une 2e fois quand la page est ambiguë.",
+    "use_tikrec_fallback": "Utilise le service gratuit tikrec.com en secours.",
+    "open_live_on_click": "Clic sur la notification = ouvre le LIVE dans le navigateur.",
+    "notification_sound": "Joue le son Windows avec la notification.",
+    "request_delay_seconds": "Pause minimum entre deux pseudos (secondes).",
+    "request_delay_jitter_seconds": "Hasard ajouté à cette pause (secondes).",
+    "waf_max_backoff_seconds": "Attente maximum quand TikTok bloque temporairement.",
+}
+
+# Un pseudo TikTok : 2 à 24 caractères, lettres/chiffres/underscore/point.
+_TOKEN = r"[A-Za-z0-9_.]{2,24}"
+_URL_USER_RE = re.compile(
+    r"(?:vm\.|vt\.)?tiktok\.com/(@?)(" + _TOKEN + r")", re.IGNORECASE
+)
+_AT_USER_RE = re.compile(r"@(" + _TOKEN + r")")
+_BARE_RE = re.compile(r"^" + _TOKEN + r"$")
+_SHORT_LINK_RE = re.compile(r"(?:vm|vt)\.tiktok\.com/", re.IGNORECASE)
+
+# Mots qui ne sont pas des pseudos quand on colle une adresse TikTok.
+_RESERVED = {
+    "live",
+    "video",
+    "videos",
+    "foryou",
+    "following",
+    "followers",
+    "explore",
+    "upload",
+    "search",
+    "tag",
+    "discover",
+    "trending",
+    "music",
+    "sound",
+    "tiktok",
+    "share",
+    "embed",
+    "api",
+}
+
+
+def plural(count: int, singular: str, plural_form: str | None = None) -> str:
+    """« 1 pseudo » / « 12 pseudos » : un détail qui évite les textes bizarres."""
+    word = singular if count == 1 else (plural_form or singular + "s")
+    return f"{count} {word}"
+
+
+def app_dir() -> Path:
+    """Dossier de l'application (à côté de LiveAlert.pyw)."""
+    if getattr(sys, "frozen", False):  # exécutable PyInstaller
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[1]
+
+
+def config_path() -> Path:
+    return app_dir() / "config.json"
+
+
+def channels_path() -> Path:
+    return app_dir() / "channels.txt"
+
+
+def state_path() -> Path:
+    return app_dir() / "state.json"
+
+
+def log_path() -> Path:
+    return app_dir() / "livealert.log"
+
+
+def cookies_path() -> Path:
+    return app_dir() / "cookies.json"
+
+
+@dataclass
+class Config:
+    """Réglages de l'application, avec des valeurs par défaut sûres."""
+
+    check_interval_seconds: int = 180
+    max_channels: int = 50
+    region: str = "CH"
+    confirm_with_webcast: bool = True
+    use_tikrec_fallback: bool = True
+    open_live_on_click: bool = True
+    notification_sound: bool = True
+    request_delay_seconds: float = 0.9
+    request_delay_jitter_seconds: float = 0.8
+    waf_max_backoff_seconds: int = 1800
+
+    def min_interval_seconds(self, channel_count: int) -> int:
+        """Intervalle minimal raisonnable pour ne pas marteler TikTok."""
+        per_channel = (
+            self.request_delay_seconds + self.request_delay_jitter_seconds / 2 + 0.7
+        )
+        return int(channel_count * per_channel + 25)
+
+    def effective_interval(self, channel_count: int) -> int:
+        """Intervalle réellement utilisé (jamais moins que le minimum)."""
+        return max(
+            int(self.check_interval_seconds), self.min_interval_seconds(channel_count)
+        )
+
+    def between_requests_delay(self) -> float:
+        """Pause à respecter entre deux pseudos (secondes)."""
+        return self.request_delay_seconds + random.uniform(
+            0, self.request_delay_jitter_seconds
+        )
+
+    def to_dict(self) -> dict:
+        return {key: getattr(self, key) for key in DEFAULT_CONFIG}
+
+
+def _coerce(value, template):
+    """Force le type de la valeur par défaut (un JSON édité à la main peut être faux)."""
+    try:
+        if isinstance(template, bool):
+            if isinstance(value, str):
+                return value.strip().lower() in {"1", "true", "yes", "oui", "on"}
+            return bool(value)
+        if isinstance(template, int):
+            return max(1, int(float(value)))
+        if isinstance(template, float):
+            return max(0.0, float(value))
+        if isinstance(template, str):
+            return str(value)
+    except (TypeError, ValueError):
+        return template
+    return value
+
+
+def load_config(path: Path | None = None) -> Config:
+    """Lit config.json ; le crée ou le complète si nécessaire."""
+    path = path or config_path()
+    raw: dict = {}
+
+    if path.exists():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                raw = loaded
+        except (OSError, ValueError):
+            raw = {}
+
+    values = {}
+    for key, default in DEFAULT_CONFIG.items():
+        values[key] = _coerce(raw.get(key, default), default)
+
+    config = Config(**values)
+
+    # (Ré)écrit le fichier : l'utilisateur voit tous les réglages et les
+    # nouvelles options apparaissent après une mise à jour.
+    if raw != config.to_dict():
+        try:
+            save_config(config, path)
+        except OSError:
+            pass
+
+    return config
+
+
+def save_config(config: Config, path: Path | None = None) -> None:
+    path = path or config_path()
+    payload = config.to_dict()
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    path.write_text(text, encoding="utf-8")
+
+
+@dataclass
+class ChannelList:
+    """Pseudos retenus + lignes ignorées (pour prévenir l'utilisateur)."""
+
+    channels: list[str] = field(default_factory=list)
+    ignored: list[str] = field(default_factory=list)
+    truncated: int = 0
+
+
+def normalize_channels(text: str, max_channels: int = 50) -> ChannelList:
+    """Transforme un texte libre en liste de pseudos propres.
+
+    Accepte ``@pseudo``, ``pseudo``, ``https://www.tiktok.com/@pseudo``,
+    ``.../@pseudo/live`` ou n'importe quel texte collé depuis TikTok.
+    """
+    result = ChannelList()
+    seen: set[str] = set()
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+
+        found: list[str] = []
+        if _SHORT_LINK_RE.search(line):
+            result.ignored.append(line)
+            continue
+
+        for match in _URL_USER_RE.finditer(line):
+            name = match.group(2)
+            # "tiktok.com/live" -> mot réservé ; "tiktok.com/@tiktok" -> vrai pseudo.
+            if not match.group(1) and name.lower() in _RESERVED:
+                continue
+            found.append(name)
+        # Une ligne peut mélanger une adresse et des @pseudos : on prend tout.
+        for match in _AT_USER_RE.finditer(line):
+            found.append(match.group(1))
+        if not found and _BARE_RE.match(line):
+            if line.lower() in _RESERVED:
+                continue
+            found.append(line)
+
+        if not found:
+            result.ignored.append(line)
+            continue
+
+        for name in found:
+            key = name.lower()
+            if key in seen:
+                continue
+            if len(result.channels) >= max_channels:
+                result.truncated += 1
+                continue
+            seen.add(key)
+            result.channels.append(name)
+
+    return result
+
+
+def load_channels(max_channels: int = 50, path: Path | None = None) -> ChannelList:
+    path = path or channels_path()
+    if not path.exists():
+        return ChannelList()
+    try:
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return ChannelList()
+    return normalize_channels(text, max_channels)
+
+
+CHANNELS_TEMPLATE = """\
+# ---------------------------------------------------------------------------
+#  LiveAlert TikTok — liste des pseudos à surveiller
+# ---------------------------------------------------------------------------
+#  1. Remplace les lignes d'exemple ci-dessous par tes propres pseudos.
+#  2. Un pseudo par ligne. Les trois écritures fonctionnent :
+#
+#        charlidamelio
+#        @charlidamelio
+#        https://www.tiktok.com/@charlidamelio
+#
+#  3. Les lignes qui commencent par # sont ignorées (ce sont des commentaires).
+#  4. Maximum 50 pseudos.
+#  5. Enregistre le fichier : LiveAlert le relit tout seul au tour suivant.
+#     (Menu de l'icône -> "Vérifier maintenant" pour ne pas attendre.)
+#
+#  Supprime les 3 lignes d'exemple ci-dessous avant d'ajouter les tiennes.
+# ---------------------------------------------------------------------------
+
+# @exemple_a_supprimer
+# @deuxieme_exemple
+# https://www.tiktok.com/@troisieme_exemple/live
+"""

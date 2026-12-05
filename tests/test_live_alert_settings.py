@@ -1,0 +1,103 @@
+"""Tests des réglages et de la lecture de channels.txt (LiveAlert)."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "live_alert"))
+
+from livealert.settings import (  # noqa: E402
+    Config,
+    load_config,
+    normalize_channels,
+)
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("@charlidamelio", ["charlidamelio"]),
+        ("charlidamelio", ["charlidamelio"]),
+        ("  https://www.tiktok.com/@tiktok  ", ["tiktok"]),
+        ("https://www.tiktok.com/@tiktok/live", ["tiktok"]),
+        ("https://www.tiktok.com/@a.b_c/live?lang=fr", ["a.b_c"]),
+        ("Regarde @fan_1 et @fan_2 !", ["fan_1", "fan_2"]),
+    ],
+)
+def test_normalize_accepts_common_forms(raw, expected):
+    listing = normalize_channels(raw)
+    assert listing.channels == expected
+
+
+def test_normalize_reads_url_and_mentions_on_the_same_line():
+    listing = normalize_channels("Voir https://www.tiktok.com/@fan_uno et @fan_dos")
+    assert listing.channels == ["fan_uno", "fan_dos"]
+
+
+def test_normalize_ignores_comments_and_blanks():
+    text = "# un commentaire\n\n   \n@vrai_pseudo\n"
+    assert normalize_channels(text).channels == ["vrai_pseudo"]
+
+
+def test_normalize_deduplicates_case_insensitively():
+    listing = normalize_channels("@Foo\n@foo\nhttps://www.tiktok.com/@FOO")
+    assert listing.channels == ["Foo"]
+
+
+def test_normalize_skips_reserved_url_paths_but_keeps_explicit_names():
+    # "tiktok.com/live" est une page, pas un pseudo ; "@video" en est un.
+    listing = normalize_channels("https://www.tiktok.com/live\n@video\nlive")
+    assert listing.channels == ["video"]
+
+
+def test_normalize_reports_short_links_as_ignored():
+    listing = normalize_channels("https://vm.tiktok.com/ZMabc123/")
+    assert listing.channels == []
+    assert listing.ignored == ["https://vm.tiktok.com/ZMabc123/"]
+
+
+def test_normalize_enforces_max_channels():
+    text = "\n".join(f"@pseudo_{index}" for index in range(60))
+    listing = normalize_channels(text, max_channels=50)
+    assert len(listing.channels) == 50
+    assert listing.truncated == 10
+
+
+def test_min_interval_keeps_requests_polite():
+    config = Config(request_delay_seconds=1.0, request_delay_jitter_seconds=1.0)
+    # 50 pseudos : au moins une minute et demie entre deux tours.
+    assert config.min_interval_seconds(50) >= 90
+
+
+def test_effective_interval_never_below_minimum():
+    config = Config(check_interval_seconds=30)
+    assert config.effective_interval(40) == config.min_interval_seconds(40)
+    assert config.effective_interval(0) >= 30
+
+
+def test_load_config_creates_file_with_defaults(tmp_path):
+    path = tmp_path / "config.json"
+    config = load_config(path)
+    assert path.exists()
+    assert config.check_interval_seconds == 180
+    assert "check_interval_seconds" in path.read_text(encoding="utf-8")
+
+
+def test_load_config_keeps_user_values_and_fixes_types(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        '{"check_interval_seconds": "300", "notification_sound": false}',
+        encoding="utf-8",
+    )
+    config = load_config(path)
+    assert config.check_interval_seconds == 300
+    assert config.notification_sound is False
+
+
+def test_load_config_survives_broken_json(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text("{ceci n'est pas du json", encoding="utf-8")
+    config = load_config(path)
+    assert isinstance(config, Config)
+    assert config.max_channels == 50

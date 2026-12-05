@@ -1,0 +1,15 @@
+# Fichiers créés par LiveAlert sur l'ordinateur de l'utilisateur
+.venv/
+__pycache__/
+*.pyc
+
+# Données locales (jamais versionnées)
+config.json
+state.json
+livealert.log
+livealert.log.*
+livealert.ico
+cookies.json
+build/
+dist/
+*.spec

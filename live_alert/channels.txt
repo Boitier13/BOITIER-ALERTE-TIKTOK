@@ -1,0 +1,21 @@
+# ---------------------------------------------------------------------------
+#  LiveAlert TikTok — liste des pseudos à surveiller
+# ---------------------------------------------------------------------------
+#  1. Remplace les lignes d'exemple ci-dessous par tes propres pseudos.
+#  2. Un pseudo par ligne. Les trois écritures fonctionnent :
+#
+#        charlidamelio
+#        @charlidamelio
+#        https://www.tiktok.com/@charlidamelio
+#
+#  3. Les lignes qui commencent par # sont ignorées (ce sont des commentaires).
+#  4. Maximum 50 pseudos.
+#  5. Enregistre le fichier : LiveAlert le relit tout seul au tour suivant.
+#     (Menu de l'icône -> "Vérifier maintenant" pour ne pas attendre.)
+#
+#  Supprime les 3 lignes d'exemple ci-dessous avant d'ajouter les tiennes.
+# ---------------------------------------------------------------------------
+
+# @exemple_a_supprimer
+# @deuxieme_exemple
+# https://www.tiktok.com/@troisieme_exemple/live

@@ -1,0 +1,458 @@
+"""Point d'entrée : icône de notification, ou vérification ponctuelle."""
+
+from __future__ import annotations
+
+import argparse
+import socket
+import sys
+from pathlib import Path
+
+from livealert import __version__
+from livealert.detector import LiveDetector
+from livealert.icon import write_ico
+from livealert.logbook import setup_logging
+from livealert.monitor import Monitor
+from livealert.notifier import Notifier
+from livealert.settings import (
+    APP_TITLE,
+    CHANNELS_TEMPLATE,
+    channels_path,
+    config_path,
+    load_channels,
+    load_config,
+    log_path,
+    normalize_channels,
+    plural,
+    state_path,
+)
+
+LOCK_PORT = 50731
+
+FRIENDLY_ERRORS = (
+    ("could not resolve", "pas d'Internet, ou TikTok injoignable"),
+    ("name or service not known", "pas d'Internet"),
+    ("ssl", "connexion interrompue (réseau ou TikTok)"),
+    ("timed out", "TikTok ne répond pas (délai dépassé)"),
+    ("connection refused", "connexion refusée"),
+    ("connection reset", "connexion coupée par TikTok"),
+    ("http 403", "TikTok refuse la requête"),
+    ("http 429", "trop de requêtes (TikTok limite)"),
+)
+
+STATUS_TEXT = {
+    "live": "EN DIRECT",
+    "offline": "hors ligne",
+    "bloque": "BLOQUÉ par TikTok",
+    "pays": "CONNEXION DEMANDÉE",
+    "reseau": "ERREUR RÉSEAU",
+    "erreur": "ERREUR",
+}
+
+
+def humanize_error(message: str, limit: int = 90) -> str:
+    """Traduit une erreur technique en une phrase lisible."""
+    lowered = message.lower()
+    for needle, friendly in FRIENDLY_ERRORS:
+        if needle in lowered:
+            return friendly
+    flat = " ".join(message.split())
+    return flat[:limit] + ("…" if len(flat) > limit else "")
+
+
+def _message_box(title: str, text: str) -> None:
+    """Boîte de dialogue Windows (utile quand il n'y a pas de console)."""
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, text, title, 0x40)
+            return
+        except Exception:
+            pass
+    print(f"{title}\n{text}")
+
+
+def _single_instance_guard():
+    """Empêche de lancer deux copies (deux notifications identiques)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", LOCK_PORT))
+        sock.listen(1)
+        return sock
+    except OSError:
+        try:
+            sock.close()
+        except OSError:
+            pass
+        return None
+
+
+def _ensure_channels_file() -> bool:
+    """Crée channels.txt au premier lancement. True si le fichier est vide."""
+    path = channels_path()
+    if not path.exists():
+        path.write_text(CHANNELS_TEMPLATE, encoding="utf-8")
+        return True
+    listing = load_channels(0, path)
+    return not listing.channels and not listing.ignored
+
+
+def _build(config):
+    detector = LiveDetector(config)
+    return detector
+
+
+# -- commandes ------------------------------------------------------------
+
+
+def command_check(args) -> int:
+    config = load_config()
+    listing = load_channels(config.max_channels)
+    users = listing.channels
+
+    if args.only:
+        override = normalize_channels(" ".join(args.only), config.max_channels)
+        users = override.channels or users
+
+    print()
+    print(f"{APP_TITLE} {__version__} — vérification unique")
+    print(f"Réglages : {config_path()}")
+    print(f"Liste    : {channels_path()}")
+    print()
+
+    if not users:
+        print("Aucun pseudo à vérifier.")
+        print("Ouvre channels.txt et ajoute des pseudos (un par ligne),")
+        print("ou lance :  python LiveAlert.pyw --add @pseudo")
+        print()
+        return 1
+
+    detector = _build(config)
+    notifier = Notifier(config)
+    print(f"Méthode : page TikTok  |  HTTP : {detector.backend}")
+    print(f"Notifications : {notifier.backend}")
+    interval = config.effective_interval(len(users))
+    print(
+        f"Rythme en continu : 1 tour toutes les {interval} s "
+        f"({plural(len(users), 'pseudo', 'pseudos')})"
+    )
+    print()
+    print("-" * 72)
+
+    blocked = 0
+    demandes_log = 0
+    live = 0
+    errors = 0
+    live_users = []
+
+    for index, user in enumerate(users, start=1):
+        status = detector.check(user)
+        if status.ok and status.live:
+            label = STATUS_TEXT["live"]
+            live += 1
+            live_users.append(user)
+        elif status.ok:
+            label = STATUS_TEXT["offline"]
+        else:
+            label = STATUS_TEXT.get(status.kind, STATUS_TEXT["erreur"])
+            errors += 1
+            blocked += 1 if status.kind == "bloque" else 0
+            demandes_log += 1 if status.kind == "pays" else 0
+
+        extra = ""
+        if status.live:
+            extra = f"  salle {status.room_id}"
+            if status.title:
+                extra += f"  « {status.title[:40]} »"
+        elif not status.ok:
+            extra = f"\n       -> {humanize_error(status.error or '')}"
+        print(f"{index:>3}/{len(users)}  @{user:<24} {label}{extra}")
+
+        if index < len(users):
+            detector.pause_between()
+
+    print("-" * 72)
+    print(
+        f"Résultat : {live} en direct, {len(users) - live - errors} hors ligne, "
+        f"{errors} erreur(s)"
+    )
+    print()
+
+    if demandes_log:
+        print("TikTok demande une connexion (pays restreint ou compte privé).")
+        print("Solution : place tes cookies dans live_alert/cookies.json")
+        print("(voir README_FR.md, section « Si TikTok demande une connexion »).")
+        print()
+    if blocked:
+        print("TikTok limite les requêtes depuis cette connexion (WAF).")
+        print("Laisse tourner : le programme attend et réessaie tout seul.")
+        print("En continu, un VPN (ou des cookies) règle généralement le problème.")
+        print()
+    if live_users:
+        print("Lien(s) à ouvrir :")
+        for user in live_users:
+            print(f"  https://www.tiktok.com/@{user}/live")
+        print()
+        print("Lance LiveAlert.pyw pour recevoir les prochaines alertes tout seul.")
+        print()
+    return 0
+
+
+def command_probe(args) -> int:
+    config = load_config()
+    detector = _build(config)
+    users = normalize_channels(" ".join(args.probe), config.max_channels).channels
+    if not users:
+        print("Donne au moins un pseudo : --probe @pseudo")
+        return 1
+
+    for user in users:
+        info = detector.probe(user)
+        print()
+        print(f"=== @{user} ===")
+        print(f"  URL          : {info.get('url')}")
+        if "erreur" in info:
+            print(f"  RÉSEAU       : {humanize_error(info['erreur'])}")
+            continue
+        print(f"  HTTP         : {info['http']}")
+        if info["redirection"]:
+            print(f"  Redirection  : {info['redirection']}")
+        print(f"  Taille page  : {info['taille_page']} octets")
+        print(f"  Données LIVE : {'oui' if info['page_de_live'] else 'non'}")
+        print(f"  Page de vérif: {'oui' if info['page_de_verification'] else 'non'}")
+        print(f"  'roomId'     : {'oui' if info['roomId_dans_le_texte'] else 'non'}")
+        if info["salle_lue"]:
+            salle = info["salle_lue"]
+            print(
+                f"  Salle lue    : room_id={salle['room_id']} status={salle['status']}"
+            )
+        if "check_alive" in info:
+            print(f"  check_alive  : {info['check_alive']}")
+    print()
+    print("Envoie ces lignes si tu demandes de l'aide.")
+    print()
+    return 0
+
+
+def command_list(args) -> int:
+    config = load_config()
+    listing = load_channels(config.max_channels)
+    print()
+    print(f"{plural(len(listing.channels), 'pseudo')} dans {channels_path()} :")
+    for user in listing.channels:
+        print(f"  @{user}")
+    if listing.truncated:
+        print(
+            f"\n{plural(listing.truncated, 'pseudo')} ignoré(s) : maximum "
+            f"{config.max_channels}."
+        )
+    if listing.ignored:
+        print(f"\n{len(listing.ignored)} ligne(s) non comprise(s) :")
+        for line in listing.ignored[:10]:
+            print(f"  {line[:70]}")
+    print()
+    return 0
+
+
+def command_add(args) -> int:
+    config = load_config()
+    path = channels_path()
+    if not path.exists():
+        path.write_text(CHANNELS_TEMPLATE, encoding="utf-8")
+
+    existing = load_channels(config.max_channels, path).channels
+    known = {user.lower() for user in existing}
+    incoming = normalize_channels(" \n ".join(args.users), config.max_channels)
+
+    added = []
+    for user in incoming.channels:
+        if user.lower() in known:
+            continue
+        if len(existing) + len(added) >= config.max_channels:
+            print(f"Limite de {config.max_channels} pseudos atteinte.")
+            break
+        known.add(user.lower())
+        added.append(user)
+
+    if not added:
+        print("Rien à ajouter (doublon ou aucun pseudo reconnu).")
+        return 1
+
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("\n" + "\n".join(f"@{user}" for user in added) + "\n")
+
+    names = ", ".join("@" + user for user in added)
+    print(f"{plural(len(added), 'pseudo')} ajouté(s) : {names}")
+    total = len(existing) + len(added)
+    print(f"Total : {total}/{config.max_channels}")
+    return 0
+
+
+def command_test_notify(args) -> int:
+    config = load_config()
+    notifier = Notifier(config)
+    print(f"Méthode de notification : {notifier.backend}")
+    ok = notifier.test()
+    print("Notification envoyée." if ok else "Échec : voir livealert.log")
+    return 0 if ok else 1
+
+
+def command_reset_state(args) -> int:
+    try:
+        state_path().unlink()
+        print("Historique effacé : la prochaine alerte sera renvoyée.")
+    except FileNotFoundError:
+        print("Aucun historique à effacer.")
+    except OSError as exc:
+        print(f"Échec : {exc}")
+        return 1
+    return 0
+
+
+def command_tray(args) -> int:
+    logger = setup_logging(log_path(), console=sys.stderr is not None)
+    config = load_config()
+
+    lock = _single_instance_guard()
+    if lock is None:
+        logger.info("LiveAlert tourne déjà : deuxième lancement ignoré.")
+        _message_box(
+            APP_TITLE,
+            "LiveAlert tourne déjà.\nRegarde dans les icônes "
+            "cachées, près de l'horloge.",
+        )
+        return 0
+
+    try:
+        import pystray  # noqa: F401
+        from PIL import Image  # noqa: F401
+    except Exception:
+        logger.error("pystray / Pillow absents : lance 1-Installer.bat d'abord.")
+        _message_box(
+            APP_TITLE,
+            "Les bibliothèques nécessaires ne sont pas installées.\n\n"
+            "Double-clique sur « 1-Installer.bat » puis relance LiveAlert.",
+        )
+        return 1
+
+    empty = _ensure_channels_file()
+    icon_path = icon_file()
+    write_ico(icon_path)
+    detector = _build(config)
+    notifier = Notifier(config, icon_path=icon_path)
+    monitor = Monitor(config, detector)
+
+    logger.info(
+        f"Démarrage : {len(monitor.reload_channels(force=True).channels)} pseudo(s), "
+        f"1 tour toutes les "
+        f"{config.effective_interval(max(1, len(monitor.channels)))} s, "
+        f"HTTP {detector.backend}, notification {notifier.backend}."
+    )
+
+    if empty:
+        notifier.send_text(
+            "LiveAlert est prêt",
+            "Ajoute tes pseudos TikTok dans le fichier qui vient de s'ouvrir.",
+        )
+        from livealert.tray import open_path
+
+        open_path(channels_path())
+
+    monitor.start()
+    try:
+        from livealert.tray import run
+
+        run(monitor, notifier)
+    except KeyboardInterrupt:
+        monitor.stop()
+    except Exception as exc:
+        logger.error(f"Erreur de l'interface : {exc!r}", exc_info=True)
+        monitor.stop()
+        _message_box(APP_TITLE, f"Erreur au démarrage :\n{exc}\n\nVoir livealert.log")
+        return 1
+    finally:
+        lock.close()
+    return 0
+
+
+def icon_file() -> Path:
+    from livealert.settings import app_dir
+
+    return app_dir() / "livealert.ico"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="LiveAlert",
+        description=(
+            "Surveille des pseudos TikTok et prévient par notification Windows "
+            "quand ils passent en LIVE. Sans argument : démarre l'icône."
+        ),
+        formatter_class=argparse.RawTextHelpFormatter,
+    )
+    parser.add_argument(
+        "--check", action="store_true", help="vérifie une fois et affiche le résultat"
+    )
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        metavar="PSEUDO",
+        help="avec --check : limite aux pseudos donnés",
+    )
+    parser.add_argument(
+        "--list", action="store_true", help="affiche la liste des pseudos lus"
+    )
+    parser.add_argument(
+        "--probe",
+        nargs="+",
+        metavar="PSEUDO",
+        help="diagnostic détaillé de la réponse de TikTok pour un pseudo",
+    )
+    parser.add_argument(
+        "--add",
+        nargs="+",
+        metavar="PSEUDO",
+        dest="users",
+        help="ajoute des pseudos à channels.txt",
+    )
+    parser.add_argument(
+        "--test-notify", action="store_true", help="envoie une notification de test"
+    )
+    parser.add_argument(
+        "--reset-state",
+        action="store_true",
+        help="oublie l'historique des LIVE déjà signalés",
+    )
+    parser.add_argument("--version", action="store_true", help="affiche la version")
+    return parser
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    # Console Windows : éviter les erreurs d'encodage sur les accents.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+    setup_logging(log_path(), console=False)
+
+    if args.version:
+        print(f"{APP_TITLE} {__version__}")
+        return 0
+    if args.check or args.only:
+        return command_check(args)
+    if args.list:
+        return command_list(args)
+    if args.probe:
+        return command_probe(args)
+    if args.users:
+        return command_add(args)
+    if args.test_notify:
+        return command_test_notify(args)
+    if args.reset_state:
+        return command_reset_state(args)
+    return command_tray(args)

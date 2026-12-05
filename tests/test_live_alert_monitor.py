@@ -1,0 +1,201 @@
+"""Tests de la boucle de surveillance et des alertes (LiveAlert)."""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "live_alert"))
+
+from livealert.detector import LiveStatus  # noqa: E402
+from livealert.monitor import Monitor  # noqa: E402
+from livealert.settings import Config  # noqa: E402
+
+
+class StubDetector:
+    """Détecteur simulé : renvoie les statuts préparés, dans l'ordre."""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.checked = []
+
+    def check(self, user):
+        self.checked.append(user)
+        if not self.script:
+            return LiveStatus(user=user, live=False)
+        return self.script.pop(0)
+
+    def pause_between(self):
+        pass
+
+
+def make_monitor(tmp_path, script, channels=("foo",), **config_kwargs):
+    channels_file = tmp_path / "channels.txt"
+    channels_file.write_text("\n".join(channels) + "\n", encoding="utf-8")
+    state_file = tmp_path / "state.json"
+    config = Config(**config_kwargs)
+    detector = StubDetector(script)
+    alerts = []
+    monitor = Monitor(
+        config,
+        detector,
+        on_live=alerts.append,
+        state_file=state_file,
+        channels_file=channels_file,
+        sleeper=lambda _seconds: None,
+    )
+    return monitor, detector, alerts, state_file
+
+
+def live(user="foo", room="111"):
+    return LiveStatus(user=user, live=True, room_id=room)
+
+
+def offline(user="foo"):
+    return LiveStatus(user=user, live=False)
+
+
+def test_alert_sent_once_when_user_goes_live(tmp_path):
+    monitor, _, alerts, _ = make_monitor(tmp_path, [live(), live(), live()])
+
+    monitor.check_all_once()
+    monitor.check_all_once()
+    monitor.check_all_once()
+
+    assert len(alerts) == 1
+    assert alerts[0].user == "foo"
+
+
+def test_alert_again_when_a_new_live_starts(tmp_path):
+    monitor, _, alerts, _ = make_monitor(
+        tmp_path, [live(room="111"), offline(), live(room="222")]
+    )
+    monitor.check_all_once()
+    monitor.check_all_once()
+    monitor.check_all_once()
+    assert [status.room_id for status in alerts] == ["111", "222"]
+
+
+def test_no_new_alert_when_room_id_changes_while_live(tmp_path):
+    monitor, _, alerts, _ = make_monitor(tmp_path, [live(room="111"), live(room="111")])
+    monitor.check_all_once()
+    monitor.check_all_once()
+    assert len(alerts) == 1
+
+
+def test_errors_do_not_change_state_and_do_not_alert(tmp_path):
+    monitor, _, alerts, _ = make_monitor(
+        tmp_path,
+        [
+            live(),
+            LiveStatus(user="foo", live=False, error="panne", kind="reseau"),
+        ],
+    )
+    monitor.check_all_once()
+    monitor.check_all_once()
+    assert len(alerts) == 1
+    # L'état « en direct » est conservé malgré l'erreur.
+    assert monitor.states["foo"].live is True
+    assert monitor.states["foo"].errors == 1
+
+
+def test_state_survives_restart_without_duplicate_alert(tmp_path):
+    monitor, _, alerts, state_file = make_monitor(tmp_path, [live(room="111")])
+    monitor.check_all_once()
+    assert state_file.exists()
+    saved = json.loads(state_file.read_text(encoding="utf-8"))
+    assert saved["channels"]["foo"]["room_id"] == "111"
+
+    # Nouveau démarrage : le LIVE en cours ne doit pas renotifier.
+    monitor2, _, alerts2, _ = make_monitor(tmp_path, [live(room="111")])
+    monitor2.check_all_once()
+    assert alerts2 == []
+
+
+def test_reset_state_forgets_everything(tmp_path):
+    monitor, _, _, _ = make_monitor(tmp_path, [live()])
+    monitor.check_all_once()
+    monitor.reset_state()
+    assert monitor.states == {}
+
+
+def test_channels_file_is_relaod_without_restart(tmp_path):
+    monitor, _, _, _ = make_monitor(tmp_path, [live("foo"), live("bar")])
+    monitor.check_all_once()
+    assert monitor.channels == ["foo"]
+
+    (tmp_path / "channels.txt").write_text("@foo\n@bar\n", encoding="utf-8")
+    monitor.check_all_once()
+    assert monitor.channels == ["foo", "bar"]
+
+
+def test_max_channels_is_respected(tmp_path):
+    channels = [f"pseudo{index}" for index in range(5)]
+    monitor, _, _, _ = make_monitor(
+        tmp_path,
+        [live(channel) for channel in channels],
+        channels=channels,
+        max_channels=3,
+    )
+    monitor.reload_channels(force=True)
+    assert len(monitor.channels) == 3
+    assert monitor.truncated == 2
+
+
+def test_blocked_status_stops_cycle_and_sets_backoff(tmp_path):
+    script = [
+        LiveStatus(user="foo", live=False, error="waf", kind="bloque"),
+        live("bar"),
+    ]
+    monitor, detector, _, _ = make_monitor(tmp_path, script, channels=("foo", "bar"))
+    summary = monitor.check_all_once()
+
+    assert summary.blocked is True
+    assert summary.checked == 1
+    assert detector.checked == ["foo"]
+    assert monitor.backoff_until > 0
+
+
+def test_summary_counts_live_and_errors(tmp_path):
+    script = [
+        live("foo"),
+        LiveStatus(user="bar", live=False, error="x", kind="reseau"),
+    ]
+    monitor, _, _, _ = make_monitor(tmp_path, script, channels=("foo", "bar"))
+    summary = monitor.check_all_once()
+    assert summary.checked == 2
+    assert summary.live == ["foo"]
+    assert summary.errors == 1
+
+
+def test_empty_channel_list_is_harmless(tmp_path):
+    monitor, detector, _, _ = make_monitor(tmp_path, [], channels=())
+    summary = monitor.check_all_once()
+    assert summary.checked == 0
+    assert detector.checked == []
+    assert monitor.status_line().startswith("0 pseudo")
+
+
+def test_pause_and_resume_toggle_state(tmp_path):
+    monitor, _, _, _ = make_monitor(tmp_path, [])
+    assert monitor.is_paused is False
+    assert monitor.toggle_pause() is True
+    assert "pause" in monitor.status_line().lower()
+    assert monitor.toggle_pause() is False
+
+
+def test_status_line_lists_live_users(tmp_path):
+    monitor, _, _, _ = make_monitor(
+        tmp_path, [live("foo"), live("bar")], channels=("foo", "bar")
+    )
+    monitor.check_all_once()
+    line = monitor.status_line()
+    assert "2 en LIVE" in line
+    assert "@bar" in line
+
+
+def test_live_users_ignores_channels_removed_from_list(tmp_path):
+    monitor, _, _, _ = make_monitor(tmp_path, [live("foo")], channels=("foo",))
+    monitor.check_all_once()
+    (tmp_path / "channels.txt").write_text("@autre\n", encoding="utf-8")
+    monitor.reload_channels(force=True)
+    assert monitor.live_users() == []
