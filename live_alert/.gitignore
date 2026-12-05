@@ -9,6 +9,9 @@ state.json
 livealert.log
 livealert.log.*
 livealert.ico
+livealert.png
+selftest.txt
+build_icon.ico
 cookies.json
 build/
 dist/

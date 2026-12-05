@@ -11,11 +11,12 @@ from pathlib import Path
 from livealert import __version__
 from livealert.detector import LiveDetector
 from livealert.icon import write_ico, write_png
-from livealert.logbook import setup_logging
+from livealert.logbook import get_logger, setup_logging
 from livealert.monitor import Monitor
 from livealert.notifier import Notifier
 from livealert.settings import (
     APP_TITLE,
+    app_dir,
     CHANNELS_TEMPLATE,
     agree,
     channels_path,
@@ -528,6 +529,77 @@ def _human_size(size: int) -> str:
     return f"{size} octets"
 
 
+def command_selftest(args) -> int:
+    """Vérifie que tout est en place (utilisé aussi pour valider le .exe)."""
+    import importlib
+
+    log = get_logger()
+    lines = [
+        f"{APP_TITLE} {__version__}",
+        f"Exécutable gelé : {bool(getattr(sys, 'frozen', False))}",
+        f"Python          : {sys.version.split()[0]}",
+        f"Dossier         : {app_dir()}",
+        "",
+    ]
+    ok = True
+
+    required = ("tkinter", "pystray", "PIL.Image", "requests")
+    optional = ("winotify", "curl_cffi", "certifi")
+    for module in required + optional:
+        try:
+            importlib.import_module(module)
+            lines.append(f"{module:<12} OK")
+        except Exception as exc:
+            missing = module in required
+            ok = ok and not missing
+            label = "MANQUANT" if missing else "absent (repli prévu)"
+            lines.append(f"{module:<12} {label} : {type(exc).__name__}")
+
+    try:
+        config = load_config()
+        lines.append(f"{'réglages':<12} OK ({config_path()})")
+    except Exception as exc:
+        ok = False
+        config = None
+        lines.append(f"{'réglages':<12} ÉCHEC : {exc!r}")
+
+    try:
+        _ico, png = _prepare_icons()
+        lines.append(f"{'icônes':<12} OK ({png.name}, {png.stat().st_size} octets)")
+    except Exception as exc:
+        ok = False
+        lines.append(f"{'icônes':<12} ÉCHEC : {exc!r}")
+
+    try:
+        import tkinter as tk
+
+        root = tk.Tk()
+        root.withdraw()
+        root.update_idletasks()
+        root.destroy()
+        lines.append(f"{'fenêtre':<12} OK")
+    except Exception as exc:
+        ok = False
+        lines.append(f"{'fenêtre':<12} ÉCHEC : {exc!r}")
+
+    try:
+        notifier = Notifier(config or Config(), icon_path=icon_png_path())
+        lines.append(f"{'notification':<12} {notifier.backend}")
+    except Exception as exc:
+        lines.append(f"{'notification':<12} ÉCHEC : {exc!r}")
+
+    lines.extend(["", "RÉSULTAT : OK" if ok else "RÉSULTAT : ÉCHEC"])
+    report = "\n".join(lines)
+    log.info(f"Auto-test : {'OK' if ok else 'ÉCHEC'}")
+    try:
+        (app_dir() / "selftest.txt").write_text(report + "\n", encoding="utf-8")
+    except OSError as exc:
+        log.warning(f"Rapport d'auto-test non écrit : {exc!r}")
+    if sys.stdout is not None:
+        print(report)
+    return 0 if ok else 1
+
+
 def command_test_notify(args) -> int:
     config = load_config()
     notifier = Notifier(config, icon_path=icon_png_path())
@@ -849,6 +921,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="oublie l'historique des LIVE déjà signalés",
     )
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="vérifie l'installation et écrit selftest.txt",
+    )
     parser.add_argument("--version", action="store_true", help="affiche la version")
     return parser
 
@@ -867,8 +944,11 @@ def main(argv=None) -> int:
     setup_logging(log_path(), console=False)
 
     if args.version:
-        print(f"{APP_TITLE} {__version__}")
+        if sys.stdout is not None:
+            print(f"{APP_TITLE} {__version__}")
         return 0
+    if args.selftest:
+        return command_selftest(args)
     if args.check or args.only:
         return command_check(args)
     if args.list:

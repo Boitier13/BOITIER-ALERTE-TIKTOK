@@ -1,0 +1,111 @@
+name: Build LiveAlert.exe (Windows)
+
+# Construit un exécutable unique : téléchargement, double-clic, l'application
+# s'ouvre. Publié en « Release » pour un lien de téléchargement direct.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "live_alert/livealert/**"
+      - "live_alert/LiveAlert.pyw"
+      - "live_alert/LISEZ-MOI.txt"
+      - "live_alert/requirements.txt"
+      - ".github/workflows/build-livealert-exe.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      APP_VERSION: "1.2.0"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r live_alert/requirements.txt pyinstaller
+          python -m pip install "curl_cffi>=0.7.0"
+
+      - name: Générer l'icône
+        run: |
+          python -c "import sys; sys.path.insert(0, 'live_alert'); from livealert.icon import write_ico; write_ico('build_icon.ico')"
+
+      - name: Construire LiveAlert.exe
+        run: >
+          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          --name LiveAlert --icon build_icon.ico --paths live_alert
+          --hidden-import winotify
+          --hidden-import pystray._win32
+          --hidden-import PIL.Image
+          --hidden-import PIL.ImageDraw
+          --collect-all curl_cffi
+          --collect-data certifi
+          live_alert/LiveAlert.pyw
+
+      - name: Auto-test de l'exécutable
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath "dist\LiveAlert.exe" -ArgumentList "--selftest" -PassThru
+          if (-not $process.WaitForExit(180000)) {
+            $process.Kill()
+            throw "L'auto-test ne s'est pas terminé (blocage)."
+          }
+          Get-Content "dist\selftest.txt" -Encoding utf8 | Write-Host
+          if ($process.ExitCode -ne 0) {
+            throw "Auto-test en échec (code $($process.ExitCode))."
+          }
+
+      - name: Préparer le paquet
+        shell: pwsh
+        run: |
+          Copy-Item "live_alert\LISEZ-MOI.txt" "dist\LISEZ-MOI.txt" -Force
+          Compress-Archive -Path "dist\LiveAlert.exe", "dist\LISEZ-MOI.txt" `
+            -DestinationPath "dist\LiveAlert-Windows.zip" -Force
+          Get-ChildItem dist | Select-Object Name, Length | Format-Table
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveAlert-Windows
+          path: |
+            dist/LiveAlert.exe
+            dist/LiveAlert-Windows.zip
+            dist/selftest.txt
+
+      - name: Publier la version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "livealert-v$env:APP_VERSION"
+          gh release view $tag --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --clobber
+          } else {
+            $notes = @"
+**LiveAlert TikTok $env:APP_VERSION — Windows (64 bits)**
+
+Télécharge ``LiveAlert.exe`` (ou ``LiveAlert-Windows.zip`` si tu préfères un dossier),
+double-clique : la fenêtre s'ouvre. Rien à installer, pas de Python.
+
+- Ajoute tes créateurs dans la fenêtre (« Coller une liste… » ou champ du bas).
+- La surveillance continue quand la fenêtre est fermée (icône près de l'horloge).
+- Coche « Démarrer avec Windows » pour un lancement automatique.
+- Notification de test : bouton « Tester la notification ».
+
+Windows peut afficher « Windows a protégé votre PC » (programme non signé) :
+« Informations complémentaires » → « Exécuter quand même ».
+
+Aucun enregistrement, aucune clé, aucun service payant.
+"@
+            gh release create $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" `
+              --title "LiveAlert TikTok $env:APP_VERSION (Windows .exe)" --notes $notes
+          }

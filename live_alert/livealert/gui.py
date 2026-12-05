@@ -12,9 +12,11 @@ travaille. On se contente de lire son état (``monitor.snapshot()``).
 from __future__ import annotations
 
 import queue
+import sys
 import webbrowser
 from pathlib import Path
 
+from livealert import autostart
 from livealert.logbook import get_logger
 from livealert.settings import (
     APP_TITLE,
@@ -183,6 +185,14 @@ class Window:
         ttk.Button(
             buttons, text="Ouvrir le LIVE", command=self._open_selected_live
         ).pack(side="left", padx=6)
+        if sys.platform.startswith("win"):
+            self.autostart_var = tk.BooleanVar(value=autostart.is_enabled())
+            ttk.Checkbutton(
+                buttons,
+                text="Démarrer avec Windows",
+                variable=self.autostart_var,
+                command=self._toggle_autostart,
+            ).pack(side="left", padx=(14, 0))
         ttk.Button(buttons, text="Quitter", command=self._quit).pack(side="right")
         ttk.Button(buttons, text="Journal", command=self._open_log).pack(
             side="right", padx=6
@@ -432,6 +442,24 @@ class Window:
         save_channel_names(remaining)
         self.monitor.reload_channels(force=True)
         self._queue.put("refresh")
+
+    def _toggle_autostart(self) -> None:
+        wanted = bool(self.autostart_var.get())
+        ok = autostart.enable() if wanted else autostart.disable()
+        if not ok:
+            self.autostart_var.set(autostart.is_enabled())
+            self.messagebox.showwarning(
+                "Démarrer avec Windows",
+                "Windows n'a pas accepté la modification.\n\n"
+                "Tu peux le faire à la main : clic droit sur LiveAlert → "
+                "« Envoyer vers » → « Bureau (créer un raccourci) », puis "
+                "glisse ce raccourci dans « Démarrage » (touche Windows + R, "
+                "tape « shell:startup »).",
+            )
+        else:
+            self.log.info(
+                f"Démarrage avec Windows : {'activé' if wanted else 'désactivé'}."
+            )
 
     def _open_selected_live(self, _event=None) -> None:
         selected = self.tree.selection()
