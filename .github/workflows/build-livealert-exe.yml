@@ -40,16 +40,22 @@ jobs:
           python -c "import sys; sys.path.insert(0, 'live_alert'); from livealert.icon import write_ico; write_ico('build_icon.ico')"
 
       - name: Construire LiveAlert.exe
-        run: >
-          python -m PyInstaller --noconfirm --clean --onefile --windowed
-          --name LiveAlert --icon build_icon.ico --paths live_alert
-          --hidden-import winotify
-          --hidden-import pystray._win32
-          --hidden-import PIL.Image
-          --hidden-import PIL.ImageDraw
-          --collect-all curl_cffi
-          --collect-data certifi
-          live_alert/LiveAlert.pyw
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed `
+            --name LiveAlert --icon build_icon.ico --paths live_alert `
+            --hidden-import winotify `
+            --hidden-import pystray._win32 `
+            --hidden-import PIL.Image `
+            --hidden-import PIL.ImageDraw `
+            --collect-all curl_cffi `
+            --collect-data certifi `
+            --log-level INFO `
+            live_alert/LiveAlert.pyw 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) {
+            "=== PyInstaller a echoue (code $LASTEXITCODE) ===" | Out-File build.log -Append
+            exit 1
+          }
 
       - name: Auto-test de l'exécutable
         shell: pwsh
@@ -79,6 +85,18 @@ jobs:
             dist/LiveAlert.exe
             dist/LiveAlert-Windows.zip
             dist/selftest.txt
+
+      - name: Rapporter l'échec (lisible depuis l'extérieur)
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $parts = @("Build LiveAlert.exe en echec.")
+          if (Test-Path build.log) { $parts += "``````"; $parts += (Get-Content build.log -Tail 120 -Raw) }
+          if (Test-Path dist\selftest.txt) { $parts += "``````"; $parts += (Get-Content dist\selftest.txt -Raw) }
+          $parts -join "`n" | Out-File -Encoding utf8 failure.md
+          gh pr comment 1 --body-file failure.md
 
       - name: Publier la version
         shell: pwsh
