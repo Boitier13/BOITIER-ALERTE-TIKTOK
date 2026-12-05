@@ -102,13 +102,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $ErrorActionPreference = 'Continue'
           $tag = "livealert-v$env:APP_VERSION"
-          gh release view $tag *> $null
+          "publication $(Get-Date -Format o) tag=$tag" | Out-File publish.log
+          gh release view $tag --json tagName *>> publish.log
+          "verification exit=$LASTEXITCODE" | Out-File publish.log -Append
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --clobber
+            gh release upload $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --clobber *>> publish.log
           } else {
-            gh release create $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --title "LiveAlert TikTok $env:APP_VERSION (Windows .exe)" --notes-file live_alert/RELEASE_NOTES.md
+            gh release create $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --title "LiveAlert TikTok $env:APP_VERSION (Windows .exe)" --notes-file live_alert/RELEASE_NOTES.md *>> publish.log
           }
+          $code = $LASTEXITCODE
+          "resultat exit=$code" | Out-File publish.log -Append
+          Get-Content publish.log | Write-Host
+          if ($code -ne 0) { throw "Publication refusee (code $code, voir publish.log)" }
 
       - name: Rapporter l'échec (commentaire de PR lisible)
         if: failure()
@@ -125,6 +132,9 @@ jobs:
           }
           if (Test-Path dist\selftest.txt) {
             $blocks += ((Get-Content dist\selftest.txt) -join "`n")
+          }
+          if (Test-Path publish.log) {
+            $blocks += ((Get-Content publish.log) -join "`n")
           }
           $blocks += '```'
           $body = $blocks -join "`n"
