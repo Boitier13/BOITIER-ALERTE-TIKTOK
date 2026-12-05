@@ -90,22 +90,5 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --clobber
           } else {
-            $notes = @"
-**LiveAlert TikTok $env:APP_VERSION — Windows (64 bits)**
-
-Télécharge ``LiveAlert.exe`` (ou ``LiveAlert-Windows.zip`` si tu préfères un dossier),
-double-clique : la fenêtre s'ouvre. Rien à installer, pas de Python.
-
-- Ajoute tes créateurs dans la fenêtre (« Coller une liste… » ou champ du bas).
-- La surveillance continue quand la fenêtre est fermée (icône près de l'horloge).
-- Coche « Démarrer avec Windows » pour un lancement automatique.
-- Notification de test : bouton « Tester la notification ».
-
-Windows peut afficher « Windows a protégé votre PC » (programme non signé) :
-« Informations complémentaires » → « Exécuter quand même ».
-
-Aucun enregistrement, aucune clé, aucun service payant.
-"@
-            gh release create $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" `
-              --title "LiveAlert TikTok $env:APP_VERSION (Windows .exe)" --notes $notes
+            gh release create $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --title "LiveAlert TikTok $env:APP_VERSION (Windows .exe)" --notes-file live_alert/RELEASE_NOTES.md
           }
