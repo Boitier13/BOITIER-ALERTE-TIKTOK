@@ -1,4 +1,4 @@
-**LiveAlert TikTok 1.3.0 — Windows 64 bits**
+**LiveAlert TikTok 1.3.1 — Windows 64 bits**
 
 Télécharge `LiveAlert.exe` (ou `LiveAlert-Windows.zip` si tu préfères un
 dossier), puis **double-clique** : la fenêtre s'ouvre. Rien à installer, pas
@@ -34,7 +34,7 @@ même »**.
 Place `LiveAlert.exe` dans un dossier à toi (par exemple `C:\LiveAlert`) :
 `channels.txt` (ta liste), `config.json` et `livealert.log` sont créés à côté.
 
-**Nouveau 1.3.0**
+**Nouveau 1.3.1**
 
 - **Plafond à 80 créateurs** (au lieu de 50). Ta liste actuelle est conservée.
 - **Bouton « Réglages… »** : les réglages se font maintenant dans une fenêtre

@@ -192,7 +192,7 @@ class Window:
         ttk.Button(buttons, text="Journal", command=self._open_log).pack(
             side="right", padx=6
         )
-        ttk.Button(buttons, text="Réglages…", command=self._settings_dialog).pack(
+        ttk.Button(buttons, text="Réglages…", command=self._safe_settings).pack(
             side="right"
         )
 
@@ -651,6 +651,20 @@ class Window:
         (300, "5 minutes — plus discret"),
         (600, "10 minutes — très discret"),
     )
+
+    def _safe_settings(self) -> None:
+        """Ouvre les réglages ; en cas de pépin, dit pourquoi au lieu de rien."""
+        try:
+            self._settings_dialog()
+        except Exception as exc:
+            self.log.error(f"Fenêtre de réglages impossible : {exc!r}")
+            self.messagebox.showwarning(
+                "Réglages",
+                "La fenêtre de réglages n'a pas pu s'ouvrir.\n\n"
+                f"{type(exc).__name__} : {exc}\n\n"
+                "Le reste de LiveAlert continue de fonctionner. "
+                "Les réglages restent modifiables dans config.json.",
+            )
 
     def _settings_dialog(self) -> None:
         """Réglages dans l'application (plus de fichier .json à ouvrir)."""
