@@ -474,3 +474,75 @@ def test_removal_question_summarises_a_long_selection():
     assert "ces 54 créateurs" in text
     assert "et 48 autres" in text
     assert len(text) < 400  # pas de pavé illisible
+
+
+# -- l'écran doit refléter le présent, pas le passé ------------------------
+
+
+def test_age_text_speaks_like_a_human():
+    from livealert.gui import age_text
+
+    assert age_text(5) == "à l'instant"
+    assert age_text(60 * 4) == "il y a 4 min"
+    assert age_text(3600 * 2 + 60 * 10) == "il y a 2 h 10"
+
+
+def test_old_live_is_no_longer_presented_as_en_direct():
+    from livealert.gui import describe_row
+
+    now = 1_800_000_000.0
+    row = {
+        "user": "pasteurmennard",
+        "live": True,
+        "room_id": "7715835817534606081",
+        "checked_at": now - 3600,  # dernière preuve : il y a une heure
+    }
+    state, detail, tag = describe_row(row, now, stale_after=900)
+    assert state == "à re-vérifier"
+    assert "salle 7715835817534606081" in detail
+    assert "il y a 1 h" in detail
+    assert "contrôle en retard" in detail
+    assert tag == "stale"
+
+
+def test_fresh_live_shows_its_age():
+    from livealert.gui import describe_row
+
+    now = 1_800_000_000.0
+    row = {"user": "foo", "live": True, "room_id": "42", "checked_at": now - 120}
+    state, detail, tag = describe_row(row, now, stale_after=900)
+    assert state == "EN DIRECT"
+    assert "vérifié il y a 2 min" in detail
+    assert tag == "live"
+
+
+def test_never_checked_row_says_en_attente():
+    from livealert.gui import describe_row
+
+    state, detail, tag = describe_row({"user": "foo", "live": False}, 1000.0, 900)
+    assert state == "en attente"
+    assert "pas encore vérifié" in detail
+    assert tag == "idle"
+
+
+def test_offline_row_shows_when_it_was_checked():
+    from livealert.gui import describe_row
+
+    now = 1_800_000_000.0
+    state, detail, tag = describe_row(
+        {"user": "foo", "live": False, "checked_at": now - 300}, now, 900
+    )
+    assert state == "hors ligne"
+    assert "vérifié il y a 5 min" in detail
+
+
+def test_error_row_is_reported_as_error():
+    from livealert.gui import describe_row
+
+    state, _detail, tag = describe_row(
+        {"user": "foo", "live": False, "errors": 2, "last_error": "ProbeError: WAF"},
+        1000.0,
+        900,
+    )
+    assert state == "erreur"
+    assert tag == "error"

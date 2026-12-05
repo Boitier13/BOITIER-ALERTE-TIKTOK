@@ -164,8 +164,10 @@ Besoin d'**être prévenu** quand un créateur passe en direct, sans rien
 enregistrer ? Le dossier [`live_alert/`](./live_alert/README_FR.md) contient
 un petit programme Windows indépendant de l'enregistreur : une **fenêtre de
 gestion** (ajouter, coller, supprimer, voir qui est en direct), une icône
-près de l'horloge, une liste d'au plus 50 pseudos, une notification Windows
-quand l'un d'eux est en LIVE. Aucune clé, aucun service payant.
+près de l'horloge, une liste d'au plus 80 pseudos, une notification Windows
+quand l'un d'eux est en LIVE — avec l'heure du dernier contrôle affichée à
+côté de chaque pseudo, pour ne jamais montrer un direct terminé comme s'il
+durait encore. Aucune clé, aucun service payant.
 
 **Le plus simple :** télécharge
 [`LiveAlert.exe`](https://github.com/Boitier13/BOITIER-ALERTE-TIKTOK/releases/latest/download/LiveAlert.exe)

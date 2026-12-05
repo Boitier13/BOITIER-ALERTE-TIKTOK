@@ -532,6 +532,29 @@ LiveAlert », en bas de la fenêtre. Le réglage s'applique au lancement suivant
 La commande `--check` (et `2-Diagnostic.bat`) **n'envoie aucune
 notification** : c'est un test en console, il affiche seulement le résultat.
 
+### La fenêtre affiche encore « EN DIRECT » alors que le LIVE est fini
+
+Depuis la version **1.4.2**, la colonne **État** dit toujours *d'où vient*
+l'information :
+
+| Ce que tu lis | Ce que ça veut dire |
+| --- | --- |
+| `EN DIRECT` + « vérifié il y a 2 min » | c'est vrai, vérifié récemment |
+| `à re-vérifier` | le dernier contrôle réussi date de plus de 15 min (ou le tour est long, ou les requêtes échouent) : LiveAlert ne prétend pas que c'est encore vrai |
+| `en attente` + « pas encore vérifié » | LiveAlert vient de démarrer : le premier tour n'est pas encore passé sur ce pseudo |
+| `hors ligne` + « vérifié il y a 5 min » | contrôlé, rien en cours |
+| `erreur` | TikTok n'a pas répondu correctement ; la ligne garde son ancien état et le dit |
+
+En haut, la ligne d'état donne l'avancement réel : **« vérification en cours :
+12 sur 54 »** pendant un tour, et sinon **« prochain contrôle dans X min »**.
+Elle ajoute **« dernier contrôle réussi il y a X »** si l'information commence
+à dater. Un `EN DIRECT` n'est donc jamais affiché comme une vérité du passé :
+au pire il passe à « à re-vérifier », et il redevient `EN DIRECT` au tour
+suivant si le direct continue.
+
+Astuce : le bouton **« Vérifier maintenant »** relance un tour tout de suite
+et fait passer les lignes en « vérification en cours » une par une.
+
 ### Rien ne se passe, aucun pseudo vérifié
 
 - `channels.txt` est vide ou ne contient que des lignes `#`.

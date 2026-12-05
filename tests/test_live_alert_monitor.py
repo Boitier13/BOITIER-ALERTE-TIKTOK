@@ -275,3 +275,58 @@ def test_snapshot_describes_every_channel(tmp_path):
     assert rows["foo"]["live"] is True
     assert rows["foo"]["room_id"] == "42"
     assert rows["bar"]["live"] is False
+
+
+# -- fraîcheur de l'état : date du dernier contrôle réussi ----------------
+
+
+def test_successful_check_stamps_checked_at():
+    from livealert.monitor import ChannelState
+
+    state = ChannelState()
+    assert state.checked_at is None
+    assert state.to_dict()["checked_at"] is None
+    restored = ChannelState.from_dict({"live": True, "checked_at": 1234.5})
+    assert restored.checked_at == 1234.5
+
+
+def test_timestamp_survives_a_restart():
+    from livealert.monitor import ChannelState
+
+    state = ChannelState.from_dict(
+        {"live": True, "room_id": "42", "checked_at": 1_700_000_000.0}
+    )
+    assert state.to_dict()["checked_at"] == 1_700_000_000.0
+    assert state.to_dict()["room_id"] == "42"
+
+
+def test_snapshot_exposes_checked_at(tmp_path):
+    monitor, _detector, _alerts, _state = make_monitor(
+        tmp_path,
+        [live(), LiveStatus(user="bar", live=False, error="Timeout", kind="reseau")],
+        channels=("foo", "bar"),
+    )
+    assert monitor.progress_line() is None
+    monitor.check_all_once()
+
+    rows = {row["user"]: row for row in monitor.snapshot()}
+    assert rows["foo"]["live"] is True
+    assert rows["foo"]["checked_at"] is not None
+    # l'erreur ne rafraîchit pas la date : l'écran pourra dire « à re-vérifier »
+    assert rows["bar"]["checked_at"] is None
+    assert rows["bar"]["errors"] >= 1
+
+
+def test_progress_line_replaces_the_countdown_during_a_cycle(tmp_path):
+    monitor, _detector, _alerts, _state = make_monitor(tmp_path, [offline()])
+    monitor.next_cycle_at = time.time() + 120
+    assert monitor.next_check_in() is not None
+
+    monitor.in_cycle = True
+    monitor.cycle_total = 54
+    monitor.cycle_index = 12
+    assert monitor.next_check_in() is None  # plus de « 0 min 00 s » figé
+    assert monitor.progress_line() == "vérification en cours : 12 sur 54"
+
+    monitor.in_cycle = False
+    assert monitor.progress_line() is None

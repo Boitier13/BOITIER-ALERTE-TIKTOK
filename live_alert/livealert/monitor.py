@@ -31,6 +31,7 @@ class ChannelState:
     title: str | None = None
     since: float | None = None
     alerted_at: float | None = None
+    checked_at: float | None = None
     errors: int = 0
     last_error: str = ""
 
@@ -41,6 +42,7 @@ class ChannelState:
             "title": self.title,
             "since": self.since,
             "alerted_at": self.alerted_at,
+            "checked_at": self.checked_at,
         }
 
     @classmethod
@@ -53,6 +55,7 @@ class ChannelState:
             title=data.get("title"),
             since=data.get("since"),
             alerted_at=data.get("alerted_at"),
+            checked_at=data.get("checked_at"),
         )
 
 
@@ -101,6 +104,9 @@ class Monitor:
 
         self._backoff_level = 0
         self._first_cycle = True
+        self.in_cycle = False
+        self.cycle_index = 0
+        self.cycle_total = 0
         self._lock = threading.RLock()
         self._channels_signature: tuple | None = None
         self._paused = False
@@ -245,6 +251,7 @@ class Monitor:
 
         state.errors = 0
         state.last_error = ""
+        state.checked_at = time.time()
 
         if status.live:
             # Même LIVE que la dernière fois ? On ne renotifie pas.
@@ -289,11 +296,15 @@ class Monitor:
         users = list(self.channels)
         summary = CycleSummary(total=len(users), started_at=time.time())
         first_cycle = self._first_cycle
+        self.cycle_total = len(users)
+        self.cycle_index = 0
+        self.in_cycle = True
 
         if not users:
             self.log.warning(
                 "Aucun pseudo à surveiller : ajoute des noms dans channels.txt."
             )
+            self.in_cycle = False
             self.last_cycle_at = time.time()
             self.last_summary = summary
             self._first_cycle = False
@@ -303,6 +314,7 @@ class Monitor:
             if self._stop.is_set() or self._paused:
                 break
 
+            self.cycle_index = index + 1
             status = self._safe_check(user)
             self.apply(status, first_cycle=first_cycle)
             summary.checked += 1
@@ -327,6 +339,8 @@ class Monitor:
                 self._pause_between()
 
         summary.duration = time.time() - summary.started_at
+        self.in_cycle = False
+        self.cycle_index = summary.checked
         self._first_cycle = False
         self.last_cycle_at = time.time()
         self.last_summary = summary
@@ -362,6 +376,7 @@ class Monitor:
             try:
                 self.check_all_once()
             except Exception as exc:
+                self.in_cycle = False  # l'écran ne reste pas bloqué sur « en cours »
                 self.log.error(f"Tour de surveillance interrompu : {exc!r}")
 
             interval = self.config.effective_interval(max(1, len(self.channels)))
@@ -433,6 +448,7 @@ class Monitor:
                         "since": state.since,
                         "last_error": state.last_error,
                         "alerted_at": state.alerted_at,
+                        "checked_at": state.checked_at,
                     }
                 )
             return rows
@@ -465,6 +481,16 @@ class Monitor:
         return f"{plural(len(self.channels), 'pseudo')} — personne en LIVE"
 
     def next_check_in(self) -> int | None:
-        if self._paused or not self.next_cycle_at:
+        if self._paused or self.in_cycle or not self.next_cycle_at:
             return None
         return max(0, int(self.next_cycle_at - time.time()))
+
+    def progress_line(self) -> str | None:
+        """Phrase d'avancement pendant un tour (« 12/54 vérifiés »)."""
+        if not self.in_cycle:
+            return None
+        total = self.cycle_total or len(self.channels)
+        done = min(self.cycle_index, total) if total else self.cycle_index
+        if not total:
+            return "vérification en cours…"
+        return f"vérification en cours : {max(1, done)} sur {total}"

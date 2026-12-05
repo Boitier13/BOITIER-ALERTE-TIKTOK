@@ -1,3 +1,23 @@
+**LiveAlert TikTok 1.4.2 — Windows 64 bits**
+
+**Correction importante : la fenêtre ne montre plus le passé comme s'il était
+le présent.** Un direct terminé ne reste plus affiché « EN DIRECT » : chaque
+ligne indique **quand** elle a été vérifiée pour la dernière fois
+(« vérifié il y a 2 min »), et repasse en **« à re-vérifier »** quand
+l'information a plus de 15 minutes — LiveAlert préfère avouer un doute plutôt
+que d'afficher un état périmé.
+
+- **Avancement visible** : en haut, « vérification en cours : 12 sur 54 »
+  remplace le « prochain contrôle dans 0 min 00 s » qui semblait figé.
+- **« en attente / pas encore vérifié »** au démarrage, le temps que le
+  premier tour passe sur chaque pseudo.
+- **« hors ligne »** affiche aussi son heure de contrôle (« vérifié il y a
+  5 min »).
+- Une ligne en **erreur** garde son ancien état mais l'annonce clairement, et
+  la ligne d'état ajoute « dernier contrôle réussi il y a X » quand ça date.
+- Rien d'autre ne change : mêmes réglages, mêmes pseudos, même `LiveAlert.exe`
+  à double-cliquer (remplace simplement l'ancien).
+
 **LiveAlert TikTok 1.4.1 — Windows 64 bits**
 
 Télécharge `LiveAlert.exe` (ou `LiveAlert-Windows.zip` si tu préfères un

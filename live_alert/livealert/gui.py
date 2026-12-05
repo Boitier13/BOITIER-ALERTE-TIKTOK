@@ -70,6 +70,52 @@ def merge_channels(
     return added, duplicates, full
 
 
+def age_text(seconds: float) -> str:
+    """« à l'instant », « il y a 4 min », « il y a 2 h 10 »."""
+    seconds = max(0, int(seconds))
+    if seconds < 45:
+        return "à l'instant"
+    minutes = seconds // 60
+    if minutes < 1:
+        return "il y a moins d'une minute"
+    if minutes < 60:
+        return f"il y a {minutes} min"
+    hours, rest = divmod(minutes, 60)
+    if rest < 5:
+        return f"il y a {hours} h"
+    return f"il y a {hours} h {rest:02d}"
+
+
+def describe_row(row: dict, now: float, stale_after: float) -> tuple[str, str, str]:
+    """État, détail et couleur d'une ligne, avec l'âge du dernier contrôle.
+
+    Un état vieux (application restée ouverte, tour long, erreurs répétées)
+    ne doit pas être présenté comme l'état *actuel* : c'est ce qui faisait
+    croire que la fenêtre « restait bloquée sur le passé ».
+    """
+    checked = row.get("checked_at")
+    age = None if checked is None else max(0.0, now - float(checked))
+    fresh = age is not None and age <= stale_after
+
+    if row.get("live"):
+        detail = f"salle {row.get('room_id') or '?'}"
+        if age is not None:
+            detail += f" · vérifié {age_text(age)}"
+        if age is not None and not fresh:
+            return ("à re-vérifier", detail + " — contrôle en retard", "stale")
+        return ("EN DIRECT", detail, "live")
+
+    if row.get("errors"):
+        message = (row.get("last_error") or "").split(":", 1)[-1].strip()
+        return ("erreur", message[:70], "error")
+
+    if age is None:
+        return ("en attente", "pas encore vérifié", "idle")
+    if not fresh:
+        return ("à re-vérifier", f"dernier contrôle {age_text(age)}", "stale")
+    return ("hors ligne", f"vérifié {age_text(age)}", "idle")
+
+
 def format_removal_question(names: list[str]) -> str:
     """Question de confirmation, lisible même pour une longue sélection."""
     count = len(names)
@@ -164,6 +210,7 @@ class Window:
         self.tree.tag_configure("live", foreground=COLOR_LIVE)
         self.tree.tag_configure("error", foreground=COLOR_ERROR)
         self.tree.tag_configure("idle", foreground=COLOR_IDLE)
+        self.tree.tag_configure("stale", foreground=COLOR_ERROR)
         self.tree.pack(side="left", fill="both", expand=True)
 
         scroll = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
@@ -275,28 +322,14 @@ class Window:
             self.log.error(f"Rafraîchissement de la fenêtre : {exc!r}")
         self.root.after(REFRESH_MS, self._pump)
 
-    def _values(self, row: dict) -> tuple:
-        user = f"@{row['user']}"
-        if row["live"]:
-            state = "EN DIRECT"
-            info = row.get("title") or f"salle {row.get('room_id') or '?'}"
-        elif row["errors"]:
-            state = "erreur"
-            info = (row.get("last_error") or "").split(":", 1)[-1].strip()[:70]
-        elif self.monitor.last_cycle_at is None:
-            state = "en attente"
-            info = "pas encore vérifié"
-        else:
-            state = "hors ligne"
-            info = ""
-        return (user, state, info)
+    def _stale_after(self) -> float:
+        """Au-delà de ce délai, un état n'est plus présenté comme actuel."""
+        interval = self.config.effective_interval(max(1, len(self.monitor.channels)))
+        return max(900.0, 2.0 * float(interval))
 
-    def _tags(self, row: dict) -> tuple:
-        if row["live"]:
-            return ("live",)
-        if row["errors"]:
-            return ("error",)
-        return ("idle",)
+    def _row_view(self, row: dict) -> tuple[tuple, tuple]:
+        state, detail, tag = describe_row(row, time.time(), self._stale_after())
+        return (f"@{row['user']}", state, detail), (tag,)
 
     def _refresh(self) -> None:
         rows = self.monitor.snapshot()
@@ -306,16 +339,16 @@ class Window:
             self.tree.delete(*self.tree.get_children())
             self._items.clear()
             for row in rows:
-                iid = self.tree.insert(
-                    "", "end", values=self._values(row), tags=self._tags(row)
-                )
+                values, tags = self._row_view(row)
+                iid = self.tree.insert("", "end", values=values, tags=tags)
                 self._items[row["user"]] = iid
             self._order = order
         else:
             for row in rows:
                 iid = self._items.get(row["user"])
                 if iid:
-                    self.tree.item(iid, values=self._values(row), tags=self._tags(row))
+                    values, tags = self._row_view(row)
+                    self.tree.item(iid, values=values, tags=tags)
 
         live = sum(1 for row in rows if row["live"])
         parts = [plural(len(rows), "pseudo")]
@@ -323,12 +356,28 @@ class Window:
             parts.append(f"{live} en direct")
         if self.monitor.is_paused:
             parts.append("surveillance en pause")
+        elif self.monitor.progress_line():
+            # Un tour est en cours : on montre l'avancement, pas « 0 min 00 s ».
+            parts.append(self.monitor.progress_line())
         else:
             remaining = self.monitor.next_check_in()
             if remaining is not None:
                 parts.append(
                     f"prochain contrôle dans {remaining // 60} min {remaining % 60:02d} s"
                 )
+            else:
+                parts.append("contrôle imminent")
+
+        never = sum(1 for row in rows if row.get("checked_at") is None)
+        ages = [
+            time.time() - float(row["checked_at"])
+            for row in rows
+            if row.get("checked_at") is not None
+        ]
+        if never:
+            parts.append(f"{never} en attente de premier contrôle")
+        elif ages and max(ages) > self._stale_after():
+            parts.append(f"dernier contrôle réussi {age_text(max(ages))}")
         self.status_var.set("  ·  ".join(parts))
         self.pause_button.configure(
             text="Reprendre" if self.monitor.is_paused else "Mettre en pause"
