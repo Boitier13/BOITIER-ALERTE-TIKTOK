@@ -37,6 +37,17 @@ def make_icon(state: str = "idle", size: int = 64):
     return image
 
 
+def write_png(path: Path, state: str = "idle", size: int = 96) -> bool:
+    """Écrit l'image utilisée dans les notifications (PNG, pas ICO)."""
+    try:
+        image = make_icon(state, size=size)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image.save(path, format="PNG")
+        return True
+    except Exception:
+        return False
+
+
 def write_ico(path: Path) -> bool:
     """Écrit une vraie icône .ico (utilisée par les notifications)."""
     try:

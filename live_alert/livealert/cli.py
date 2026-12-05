@@ -10,7 +10,7 @@ from pathlib import Path
 
 from livealert import __version__
 from livealert.detector import LiveDetector
-from livealert.icon import write_ico
+from livealert.icon import write_ico, write_png
 from livealert.logbook import setup_logging
 from livealert.monitor import Monitor
 from livealert.notifier import Notifier
@@ -21,6 +21,8 @@ from livealert.settings import (
     channels_path,
     config_path,
     extract_usernames,
+    icon_ico_path,
+    icon_png_path,
     load_channels,
     load_config,
     log_path,
@@ -88,6 +90,41 @@ def _single_instance_guard():
         except OSError:
             pass
         return None
+
+
+def _serve_show_requests(sock, on_show, logger) -> None:
+    """Écoute le verrou : une 2e copie peut demander l'affichage de la fenêtre."""
+    import threading
+
+    def loop() -> None:
+        while True:
+            try:
+                conn, _address = sock.accept()
+            except OSError:
+                return
+            try:
+                with conn:
+                    conn.settimeout(2)
+                    data = conn.recv(64)
+                if data.strip().lower() == b"show":
+                    logger.info("Une deuxième copie demande la fenêtre.")
+                    on_show()
+            except Exception as exc:
+                logger.debug(f"Requête d'affichage ignorée : {exc!r}")
+
+    threading.Thread(target=loop, name="livealert-show", daemon=True).start()
+
+
+def _request_show(timeout: float = 1.5) -> bool:
+    """Demande à la copie déjà lancée d'afficher sa fenêtre."""
+    try:
+        with socket.create_connection(
+            ("127.0.0.1", LOCK_PORT), timeout=timeout
+        ) as conn:
+            conn.sendall(b"show")
+        return True
+    except OSError:
+        return False
 
 
 def _ensure_channels_file() -> bool:
@@ -179,6 +216,10 @@ def command_check(args) -> int:
         f"Résultat : {live} en direct, {len(users) - live - errors} hors ligne, "
         f"{plural(errors, 'erreur')}"
     )
+    print()
+    print("Rappel : cette commande n'envoie AUCUNE notification (c'est un test).")
+    print("Les alertes arrivent quand LiveAlert tourne avec sa fenêtre ou son")
+    print("icône (double-clic sur « LiveAlert TikTok »).")
     print()
 
     if demandes_log:
@@ -489,11 +530,20 @@ def _human_size(size: int) -> str:
 
 def command_test_notify(args) -> int:
     config = load_config()
-    notifier = Notifier(config)
-    print(f"Méthode de notification : {notifier.backend}")
+    notifier = Notifier(config, icon_path=icon_png_path())
+    for line in notifier.diagnose():
+        print(line)
+    print()
     ok = notifier.test()
-    print("Notification envoyée." if ok else "Échec : voir livealert.log")
-    return 0 if ok else 1
+    for line in notifier.diagnose()[-1:]:
+        print(line)
+    if ok:
+        print("Notification envoyée : elle doit apparaître en bas à droite.")
+        print("Si tu ne vois rien : Paramètres Windows > Système > Notifications,")
+        print("et désactive l'« Assistance à la concentration ».")
+        return 0
+    print("Windows n'a pas affiché la notification. Détails dans livealert.log")
+    return 1
 
 
 def command_reset_state(args) -> int:
@@ -508,23 +558,56 @@ def command_reset_state(args) -> int:
     return 0
 
 
-def command_tray(args) -> int:
-    logger = setup_logging(log_path(), console=sys.stderr is not None)
-    config = load_config()
+def _prepare_icons() -> tuple[Path, Path]:
+    """Génère l'icône (.ico) et l'image des toasts (.png)."""
+    ico, png = icon_ico_path(), icon_png_path()
+    write_ico(ico)
+    write_png(png)
+    return ico, png
 
+
+def _start_monitor(config, notifier, hooks, logger):
+    """Crée le moniteur et branche notifications + rafraîchissements d'interface."""
+    detector = _build(config)
+    monitor = Monitor(config, detector)
+
+    def broadcast() -> None:
+        for hook in list(hooks):
+            try:
+                hook()
+            except Exception as exc:
+                logger.debug(f"Rafraîchissement d'interface impossible : {exc!r}")
+
+    def on_live(status) -> None:
+        notifier.send(status.user, status.title)
+        broadcast()
+
+    monitor.on_live = on_live
+    monitor.on_cycle = lambda _summary: broadcast()
+    return monitor, detector
+
+
+def _acquire_instance(logger):
     lock = _single_instance_guard()
     if lock is None:
-        logger.info("LiveAlert tourne déjà : deuxième lancement ignoré.")
+        logger.info("LiveAlert tourne déjà : on demande la fenêtre existante.")
+        if _request_show():
+            return None
         _message_box(
             APP_TITLE,
-            "LiveAlert tourne déjà.\nRegarde dans les icônes "
-            "cachées, près de l'horloge.",
+            "LiveAlert tourne déjà, mais sa fenêtre ne répond pas.\n\n"
+            "Ouvre le Gestionnaire des tâches (Ctrl+Maj+Échap), onglet "
+            "« Détails », termine pythonw.exe, puis relance LiveAlert.",
         )
-        return 0
+    return lock
 
+
+def _check_libraries(logger) -> bool:
     try:
         import pystray  # noqa: F401
         from PIL import Image  # noqa: F401
+
+        return True
     except Exception:
         logger.error("pystray / Pillow absents : lance 1-Installer.bat d'abord.")
         _message_box(
@@ -532,35 +615,159 @@ def command_tray(args) -> int:
             "Les bibliothèques nécessaires ne sont pas installées.\n\n"
             "Double-clique sur « 1-Installer.bat » puis relance LiveAlert.",
         )
+        return False
+
+
+def command_app(args) -> int:
+    """Mode normal : fenêtre de gestion + icône dans la zone de notification."""
+    logger = setup_logging(log_path(), console=sys.stderr is not None)
+    config = load_config()
+
+    lock = _acquire_instance(logger)
+    if lock is None:
+        return 0
+    if not _check_libraries(logger):
+        lock.close()
         return 1
 
     empty = _ensure_channels_file()
-    icon_path = icon_file()
-    write_ico(icon_path)
-    detector = _build(config)
-    notifier = Notifier(config, icon_path=icon_path)
-    monitor = Monitor(config, detector)
+    _ico, png = _prepare_icons()
+    notifier = Notifier(config, icon_path=png)
+    hooks: list = []
+    monitor, detector = _start_monitor(config, notifier, hooks, logger)
+
+    window = None
+    try:
+        from livealert import gui
+
+        window = gui.create(monitor, notifier, config)
+        hooks.append(window.notify_change)
+    except Exception as exc:
+        logger.warning(f"Fenêtre de gestion indisponible ({exc!r}): mode icône.")
+        _message_box(
+            APP_TITLE,
+            "La fenêtre de gestion n'a pas pu s'ouvrir.\n\n"
+            f"{type(exc).__name__} : {exc}\n\n"
+            "LiveAlert démarre en mode icône : clic droit sur l'icône pour "
+            "tout piloter.",
+        )
 
     logger.info(
-        f"Démarrage : {len(monitor.reload_channels(force=True).channels)} pseudo(s), "
+        f"Démarrage : {plural(len(monitor.reload_channels(force=True).channels), 'pseudo')}, "
+        f"1 tour toutes les "
+        f"{config.effective_interval(max(1, len(monitor.channels)))} s, "
+        f"HTTP {detector.backend}, notification {notifier.backend}, "
+        f"fenêtre {'oui' if window else 'non'}."
+    )
+
+    try:
+        from livealert import tray
+
+        if window is None:
+            # Sans fenêtre : l'icône seule pilote l'application.
+            monitor.start()
+            if empty:
+                notifier.send_text(
+                    "LiveAlert est prêt",
+                    "Ajoute tes pseudos TikTok dans le fichier qui vient de s'ouvrir.",
+                )
+                tray.open_path(channels_path())
+            tray.run(monitor, notifier)
+            return 0
+
+        icon = tray.build_icon(monitor, notifier, open_window=window.show, hooks=hooks)
+
+        def quit_all() -> None:
+            monitor.stop()
+            try:
+                icon.stop()
+            except Exception:
+                pass
+
+        window.on_quit = quit_all
+        _serve_show_requests(lock, window.show, logger)
+
+        monitor.start()
+        if empty:
+            notifier.send_text(
+                "Bienvenue dans LiveAlert",
+                "Ajoute tes créateurs avec « Coller une liste… » ou le champ "
+                "du bas, puis laisse faire.",
+            )
+
+        run_detached = getattr(icon, "run_detached", None)
+        if callable(run_detached):
+            run_detached(setup=lambda ic: setattr(ic, "visible", True))
+        else:  # repli : icône dans un thread
+            import threading
+
+            threading.Thread(
+                target=icon.run,
+                kwargs={"setup": lambda ic: setattr(ic, "visible", True)},
+                daemon=True,
+            ).start()
+
+        window.mainloop()
+    except KeyboardInterrupt:
+        monitor.stop()
+    except Exception as exc:
+        logger.error(f"Erreur de l'interface : {exc!r}", exc_info=True)
+        monitor.stop()
+        _message_box(APP_TITLE, f"Erreur au démarrage :\n{exc}\n\nVoir livealert.log")
+        return 1
+    finally:
+        try:
+            monitor.stop()
+        except Exception:
+            pass
+        lock.close()
+    return 0
+
+
+def command_tray(args) -> int:
+    """Mode « icône seulement » (sans fenêtre)."""
+    logger = setup_logging(log_path(), console=sys.stderr is not None)
+    config = load_config()
+
+    lock = _acquire_instance(logger)
+    if lock is None:
+        return 0
+    if not _check_libraries(logger):
+        lock.close()
+        return 1
+
+    empty = _ensure_channels_file()
+    _ico, png = _prepare_icons()
+    notifier = Notifier(config, icon_path=png)
+    hooks: list = []
+    monitor, detector = _start_monitor(config, notifier, hooks, logger)
+
+    logger.info(
+        f"Démarrage (icône) : "
+        f"{plural(len(monitor.reload_channels(force=True).channels), 'pseudo')}, "
         f"1 tour toutes les "
         f"{config.effective_interval(max(1, len(monitor.channels)))} s, "
         f"HTTP {detector.backend}, notification {notifier.backend}."
     )
 
-    if empty:
-        notifier.send_text(
-            "LiveAlert est prêt",
-            "Ajoute tes pseudos TikTok dans le fichier qui vient de s'ouvrir.",
-        )
-        from livealert.tray import open_path
-
-        open_path(channels_path())
-
-    monitor.start()
     try:
-        from livealert.tray import run
+        from livealert.tray import open_path, run
 
+        _serve_show_requests(
+            lock,
+            lambda: notifier.send_text(
+                "LiveAlert tourne déjà",
+                "Clic droit sur l'icône près de l'horloge pour tout piloter.",
+            ),
+            logger,
+        )
+        monitor.start()
+        if empty:
+            notifier.send_text(
+                "LiveAlert est prêt",
+                "Ajoute tes pseudos TikTok dans le fichier qui vient de s'ouvrir.",
+            )
+            open_path(channels_path())
         run(monitor, notifier)
     except KeyboardInterrupt:
         monitor.stop()
@@ -572,12 +779,6 @@ def command_tray(args) -> int:
     finally:
         lock.close()
     return 0
-
-
-def icon_file() -> Path:
-    from livealert.settings import app_dir
-
-    return app_dir() / "livealert.ico"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -636,6 +837,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--tray",
+        action="store_true",
+        help="démarre sans fenêtre, avec seulement l'icône près de l'horloge",
+    )
+    parser.add_argument(
         "--test-notify", action="store_true", help="envoie une notification de test"
     )
     parser.add_argument(
@@ -679,4 +885,6 @@ def main(argv=None) -> int:
         return command_test_notify(args)
     if args.reset_state:
         return command_reset_state(args)
-    return command_tray(args)
+    if getattr(args, "tray", False):
+        return command_tray(args)
+    return command_app(args)

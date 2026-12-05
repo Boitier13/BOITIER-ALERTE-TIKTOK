@@ -1,9 +1,12 @@
 """Notification Windows (toast) avec plusieurs solutions de repli.
 
 Ordre d'essai :
-1. ``winotify`` (petite bibliothèque, notification moderne, clic = ouvre le LIVE) ;
-2. PowerShell directement (aucune dépendance, notification identique) ;
+1. ``winotify`` (petite bibliothèque, clic = ouvre le LIVE) ;
+2. PowerShell directement (aucune dépendance) ;
 3. le journal seulement (le programme continue de fonctionner).
+
+Chaque tentative est consignée dans ``livealert.log`` : en cas de silence,
+on sait *pourquoi* Windows n'a rien affiché.
 """
 
 from __future__ import annotations
@@ -62,22 +65,24 @@ class Notifier:
         self.config = config
         self.log = get_logger()
         self.icon_path = icon_path
+        self.last_result = ""
         self._winotify = None
         self.backend = self._detect_backend()
+
+    # -- détection de l'environnement -------------------------------------
 
     def _detect_backend(self) -> str:
         if not IS_WINDOWS:
             return "journal (système non Windows)"
         try:
-            import winotify  # noqa: F401
+            import winotify
 
             self._winotify = winotify
             return "winotify"
         except Exception:
             pass
         try:
-            powershell = self._powershell()
-            if powershell:
+            if self._powershell():
                 return "powershell"
         except Exception:
             pass
@@ -90,6 +95,15 @@ class Notifier:
             if path.exists():
                 return str(path)
         return "powershell.exe"
+
+    def _image(self) -> str:
+        """Chemin de l'image du toast. Un .ico n'est PAS accepté : PNG only."""
+        if not self.icon_path:
+            return ""
+        path = Path(self.icon_path)
+        return str(path) if path.suffix.lower() == ".png" and path.exists() else ""
+
+    # -- textes ------------------------------------------------------------
 
     def _url(self, user: str) -> str:
         return f"https://www.tiktok.com/@{user}/live"
@@ -106,20 +120,34 @@ class Notifier:
 
     def _send_winotify(self, headline: str, message: str, url: str | None) -> bool:
         winotify = self._winotify
-        kwargs = {"duration": "long"}
-        if url:
-            kwargs["launch"] = url
-        if self.icon_path and Path(self.icon_path).exists():
-            kwargs["icon"] = str(self.icon_path)
-        toast = winotify.Notification(
-            app_id=APP_TITLE, title=_one_line(headline), msg=message, **kwargs
-        )
-        if self.config.notification_sound:
-            toast.set_audio(winotify.audio.Default, loop=False)
-        else:
-            toast.set_audio(winotify.audio.Silent, loop=False)
-        toast.show()
-        return True
+
+        def attempt(with_icon: bool) -> None:
+            kwargs = {"duration": "long"}
+            if url:
+                kwargs["launch"] = url
+            image = self._image()
+            if with_icon and image:
+                kwargs["icon"] = image
+            toast = winotify.Notification(
+                app_id=APP_TITLE, title=_one_line(headline), msg=message, **kwargs
+            )
+            audio = (
+                winotify.audio.Default
+                if self.config.notification_sound
+                else winotify.audio.Silent
+            )
+            toast.set_audio(audio, loop=False)
+            toast.show()
+
+        try:
+            attempt(with_icon=True)
+            return True
+        except Exception as exc:
+            # Une image refusée ne doit pas priver de l'alerte : on réessaie
+            # sans logo, puis on laisse le repli PowerShell prendre le relais.
+            self.log.warning(f"winotify avec image refusé ({exc!r}) : nouvel essai.")
+            attempt(with_icon=False)
+            return True
 
     def _send_powershell(self, headline: str, message: str, url: str | None) -> bool:
         launch = ""
@@ -144,10 +172,8 @@ class Notifier:
         # et les accents des titres deviennent illisibles.
         path.write_text(script, encoding="utf-8-sig")
 
-        flags = 0
-        if IS_WINDOWS:
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        process = subprocess.Popen(
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WINDOWS else 0
+        process = subprocess.run(
             [
                 self._powershell() or "powershell.exe",
                 "-NoProfile",
@@ -158,15 +184,22 @@ class Notifier:
                 str(path),
             ],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
             creationflags=flags,
+            timeout=30,
+            check=False,
         )
-        try:
-            process.wait(timeout=20)
-        except subprocess.TimeoutExpired:
-            return True
-        return process.returncode == 0
+        if process.returncode != 0:
+            detail = (process.stderr or "").strip().splitlines()
+            self.last_result = (
+                f"PowerShell code {process.returncode} : "
+                f"{detail[-1] if detail else 'sans message'}"
+            )
+            self.log.warning(f"Notification PowerShell en échec ({self.last_result})")
+            return False
+        return True
 
     # -- interface publique ----------------------------------------------
 
@@ -184,14 +217,16 @@ class Notifier:
             if name != self.backend:
                 continue
             try:
-                ok = method(headline, message, url)
-                if ok:
+                if method(headline, message, url):
+                    self.last_result = f"envoyée via {name}"
+                    self.log.info(f"Notification {self.last_result} : {headline}")
                     return True
-                self.log.warning(f"Notification via {name} refusée, essai suivant.")
             except Exception as exc:
+                self.last_result = f"{name} : {type(exc).__name__}: {exc}"
                 self.log.warning(f"Notification via {name} impossible : {exc!r}")
 
         if self.backend.startswith("journal"):
+            self.last_result = "journal seulement (pas de notification système)"
             self.log.info(f"[notification] {headline} — {message}")
             return True
 
@@ -199,11 +234,14 @@ class Notifier:
         if self.backend != "powershell":
             try:
                 if self._send_powershell(headline, message, url):
+                    self.last_result = "envoyée via powershell (repli)"
+                    self.log.info(f"Notification {self.last_result} : {headline}")
                     return True
             except Exception as exc:
+                self.last_result = f"repli PowerShell : {exc!r}"
                 self.log.warning(f"Repli PowerShell impossible : {exc!r}")
 
-        self.log.info(f"[notification] {headline} — {message}")
+        self.log.warning(f"Notification NON affichée ({self.last_result})")
         return False
 
     def test(self) -> bool:
@@ -213,3 +251,26 @@ class Notifier:
             "Voilà à quoi ressemblera l'alerte quand un créateur passera en LIVE.",
             "https://www.tiktok.com/live" if self.config.open_live_on_click else None,
         )
+
+    def diagnose(self) -> list[str]:
+        """Résumé lisible de la chaîne de notification (pour le dépannage)."""
+        lines = [
+            f"Système          : {sys.platform}",
+            f"Méthode retenue  : {self.backend}",
+            f"Dernier résultat : {self.last_result or 'aucune tentative'}",
+        ]
+        if self._winotify is not None:
+            version = getattr(self._winotify, "__version__", "?")
+            lines.append(f"winotify         : version {version}")
+        try:
+            lines.append(f"PowerShell       : {self._powershell()}")
+        except Exception:
+            lines.append("PowerShell       : introuvable")
+        image = self._image()
+        lines.append(f"Image du toast   : {image if image else 'aucune (PNG absent)'}")
+        if self.backend.startswith("journal"):
+            lines.append(
+                "→ Aucune notification possible : installe winotify "
+                "(1-Installer.bat) ou utilise Windows."
+            )
+        return lines

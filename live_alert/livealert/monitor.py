@@ -30,6 +30,7 @@ class ChannelState:
     room_id: str | None = None
     title: str | None = None
     since: float | None = None
+    alerted_at: float | None = None
     errors: int = 0
     last_error: str = ""
 
@@ -39,6 +40,7 @@ class ChannelState:
             "room_id": self.room_id,
             "title": self.title,
             "since": self.since,
+            "alerted_at": self.alerted_at,
         }
 
     @classmethod
@@ -50,6 +52,7 @@ class ChannelState:
             room_id=data.get("room_id"),
             title=data.get("title"),
             since=data.get("since"),
+            alerted_at=data.get("alerted_at"),
         )
 
 
@@ -97,6 +100,8 @@ class Monitor:
         self.running = False
 
         self._backoff_level = 0
+        self._first_cycle = True
+        self._lock = threading.RLock()
         self._channels_signature: tuple | None = None
         self._paused = False
         self._stop = threading.Event()
@@ -210,7 +215,24 @@ class Monitor:
         self._backoff_level = 0
         self.backoff_until = 0.0
 
-    def apply(self, status: LiveStatus) -> None:
+    def _should_alert(self, state: ChannelState, same_live: bool, first: bool) -> bool:
+        """Faut-il prévenir l'utilisateur ?
+
+        - nouveau LIVE : oui, toujours ;
+        - au démarrage, si le LIVE était déjà en cours : oui une fois, pour ne
+          pas laisser croire que la surveillance ne fonctionne pas
+          (sauf si on l'a déjà signalé il y a moins de X heures).
+        """
+        if not same_live:
+            return True
+        if not (first and self.config.notify_on_start_if_live):
+            return False
+        if state.alerted_at is None:
+            return True
+        elapsed = time.time() - state.alerted_at
+        return elapsed >= self.config.alert_cooldown_hours * 3600
+
+    def apply(self, status: LiveStatus, first_cycle: bool = False) -> None:
         """Met à jour l'état d'un pseudo et déclenche l'alerte si besoin."""
         state = self.states.get(status.user) or ChannelState()
 
@@ -240,9 +262,13 @@ class Monitor:
             state.live = True
             state.room_id = status.room_id
             state.title = status.title
+
+            alert = self._should_alert(state, same_live, first_cycle)
+            if alert:
+                state.alerted_at = time.time()
             self.states[status.user] = state
 
-            if not same_live and self.on_live:
+            if alert and self.on_live:
                 try:
                     self.on_live(status)
                 except Exception as exc:
@@ -262,6 +288,7 @@ class Monitor:
         self.reload_channels()
         users = list(self.channels)
         summary = CycleSummary(total=len(users), started_at=time.time())
+        first_cycle = self._first_cycle
 
         if not users:
             self.log.warning(
@@ -269,6 +296,7 @@ class Monitor:
             )
             self.last_cycle_at = time.time()
             self.last_summary = summary
+            self._first_cycle = False
             return summary
 
         for index, user in enumerate(users):
@@ -276,7 +304,7 @@ class Monitor:
                 break
 
             status = self._safe_check(user)
-            self.apply(status)
+            self.apply(status, first_cycle=first_cycle)
             summary.checked += 1
             if status.ok and status.live:
                 summary.live.append(user)
@@ -299,6 +327,7 @@ class Monitor:
                 self._pause_between()
 
         summary.duration = time.time() - summary.started_at
+        self._first_cycle = False
         self.last_cycle_at = time.time()
         self.last_summary = summary
         self.save_state()
@@ -387,6 +416,26 @@ class Monitor:
         return self._paused
 
     # -- lectures pour l'interface ---------------------------------------
+
+    def snapshot(self) -> list[dict]:
+        """Copie de l'état de chaque pseudo (lue par la fenêtre de gestion)."""
+        with self._lock:
+            rows = []
+            for user in self.channels:
+                state = self.states.get(user) or ChannelState()
+                rows.append(
+                    {
+                        "user": user,
+                        "live": state.live,
+                        "room_id": state.room_id,
+                        "title": state.title,
+                        "errors": state.errors,
+                        "since": state.since,
+                        "last_error": state.last_error,
+                        "alerted_at": state.alerted_at,
+                    }
+                )
+            return rows
 
     def live_users(self) -> list[tuple[str, str | None, str | None]]:
         live = [

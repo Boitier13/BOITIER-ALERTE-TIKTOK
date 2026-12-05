@@ -43,6 +43,37 @@ def write_channels(workspace, text):
     (workspace / "channels.txt").write_text(text, encoding="utf-8")
 
 
+class _NullNotifier:
+    def send(self, user, title=None):
+        return True
+
+    def test(self):
+        return True
+
+    def diagnose(self):
+        return []
+
+
+def make_detached_monitor(workspace):
+    """Moniteur sans thread, pour tester la fenêtre sans réseau."""
+    from livealert.detector import LiveStatus as _LiveStatus
+    from livealert.monitor import Monitor
+
+    class _Detector:
+        def check(self, user):
+            return _LiveStatus(user=user, live=False)
+
+    monitor = Monitor(
+        settings.Config(),
+        _Detector(),
+        state_file=workspace / "state.json",
+        channels_file=workspace / "channels.txt",
+        sleeper=lambda _seconds: None,
+    )
+    monitor.reload_channels(force=True)
+    return monitor, None, [], None
+
+
 def test_version(workspace, capsys):
     assert cli.main(["--version"]) == 0
     assert "LiveAlert TikTok" in capsys.readouterr().out
@@ -254,3 +285,134 @@ def test_show_explains_when_file_has_no_pseudo(workspace, capsys):
     )
     assert cli.main(["--show", str(source)]) == 1
     assert "Aucun pseudo trouvé" in capsys.readouterr().out
+
+
+def test_start_monitor_sends_notification_and_refreshes_ui(workspace):
+    import logging
+
+    from livealert.cli import _start_monitor
+
+    class RecordingNotifier:
+        def __init__(self):
+            self.sent = []
+
+        def send(self, user, title=None):
+            self.sent.append((user, title))
+            return True
+
+    notifier = RecordingNotifier()
+    refreshed = []
+    monitor, _detector = _start_monitor(
+        settings.Config(),
+        notifier,
+        [lambda: refreshed.append(True)],
+        logging.getLogger("test-livealert"),
+    )
+
+    monitor.apply(LiveStatus(user="foo", live=True, room_id="42", title="Ça joue"))
+    assert notifier.sent == [("foo", "Ça joue")]
+    assert refreshed  # la fenêtre / l'icône est prévenue pour se rafraîchir
+
+
+def test_gui_module_does_not_require_tkinter_at_import_time():
+    # La fenêtre n'est construite qu'à l'ouverture : si Tk manque, le reste
+    # du programme (icône, surveillance) doit continuer de fonctionner.
+    from livealert import gui
+
+    assert callable(gui.create)
+
+
+def test_gui_window_opens_when_tkinter_is_available(workspace):
+    import pytest
+
+    pytest.importorskip("tkinter", reason="Tkinter absent de cet environnement")
+    import tkinter
+
+    try:
+        tkinter.Tk()
+    except Exception:
+        pytest.skip("aucun affichage graphique disponible")
+
+    from livealert import gui
+
+    write_channels(workspace, "@fan_uno\n")
+    monitor, _detector, _alerts, _state = make_detached_monitor(workspace)
+    window = gui.create(monitor, _NullNotifier(), settings.Config())
+    try:
+        assert window.root.title().startswith("LiveAlert")
+        window._refresh()
+    finally:
+        window.root.destroy()
+
+
+# -- fenêtre de gestion : logique sans Tkinter ------------------------------
+
+
+def test_merge_channels_adds_without_duplicates():
+    from livealert.gui import merge_channels
+
+    added, duplicates, full = merge_channels(
+        ["@deja_la"], ["@nouveau", "DEJA_LA", "@autre"], maximum=50
+    )
+    assert added == ["nouveau", "autre"]
+    assert duplicates == 1
+    assert full is False
+
+
+def test_merge_channels_stops_at_the_limit():
+    from livealert.gui import merge_channels
+
+    added, _duplicates, full = merge_channels(["@a", "@b"], ["@c", "@d"], maximum=3)
+    assert added == ["c"]
+    assert full is True
+
+
+def test_save_channel_names_keeps_the_header_comments(tmp_path):
+    from livealert.settings import save_channel_names
+
+    path = tmp_path / "channels.txt"
+    path.write_text("# explication\n# deuxième ligne\n@vieux\n", encoding="utf-8")
+    save_channel_names(["@neuf", "encore"], path)
+
+    text = path.read_text(encoding="utf-8")
+    assert "# explication" in text
+    assert "# deuxième ligne" in text
+    assert "vieux" not in text
+    assert "@neuf" in text
+    assert "@encore" in text
+
+
+def test_a_second_launch_asks_the_running_copy_to_show_its_window(monkeypatch):
+    import logging
+    import socket
+    import threading
+
+    from livealert import cli
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    monkeypatch.setattr(cli, "LOCK_PORT", port)
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", port))
+    server.listen(1)
+    shown = threading.Event()
+    cli._serve_show_requests(server, shown.set, logging.getLogger("test"))
+    try:
+        assert cli._request_show() is True
+        assert shown.wait(3), "la première copie n'a pas été prévenue"
+    finally:
+        server.close()
+
+
+def test_request_show_reports_nothing_running(monkeypatch):
+    import socket
+
+    from livealert import cli
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    monkeypatch.setattr(cli, "LOCK_PORT", port)
+    assert cli._request_show(timeout=0.3) is False

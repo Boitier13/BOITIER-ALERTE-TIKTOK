@@ -183,18 +183,31 @@ def test_live_submenu_handles_nobody_live(tmp_path, monkeypatch):
     assert items[0].enabled is False
 
 
-def test_new_live_triggers_a_notification(tmp_path, monkeypatch):
+def test_tray_registers_a_refresh_hook(tmp_path, monkeypatch):
     install_fake_pystray(monkeypatch)
     from livealert import tray
-    from livealert.detector import LiveStatus
 
     monitor = make_monitor(tmp_path, monkeypatch)
-    notifier = FakeNotifier()
-    tray.run(monitor, notifier)
+    hooks = []
+    tray.build_icon(monitor, FakeNotifier(), hooks=hooks)
+    # L'icône ne s'occupe plus des notifications : elle s'abonne aux
+    # rafraîchissements, et c'est le moniteur qui prévient.
+    assert len(hooks) == 1
+    assert callable(hooks[0])
 
-    # Le moniteur a été câblé par tray.run : un LIVE doit notifier.
-    monitor.on_live(LiveStatus(user="foo", live=True, room_id="99", title="Salut"))
-    assert notifier.sent == [("foo", "Salut")]
+
+def test_tray_offers_a_way_back_to_the_window(tmp_path, monkeypatch):
+    install_fake_pystray(monkeypatch)
+    from livealert import tray
+
+    monitor = make_monitor(tmp_path, monkeypatch)
+    opened = []
+    tray.build_icon(monitor, FakeNotifier(), open_window=lambda: opened.append(True))
+
+    icon = FakeIcon.instances[0]
+    item = next(item for item in icon.menu.items if item.text == "Ouvrir la fenêtre")
+    item.action(icon, item)
+    assert opened == [True]
 
 
 def test_quit_stops_monitor_and_icon(tmp_path, monkeypatch):

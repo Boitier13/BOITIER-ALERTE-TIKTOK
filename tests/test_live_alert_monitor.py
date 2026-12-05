@@ -2,6 +2,7 @@
 
 import json
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "live_alert"))
@@ -199,3 +200,78 @@ def test_live_users_ignores_channels_removed_from_list(tmp_path):
     (tmp_path / "channels.txt").write_text("@autre\n", encoding="utf-8")
     monitor.reload_channels(force=True)
     assert monitor.live_users() == []
+
+
+def write_state(path, user, room, alerted_at=None):
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "channels": {
+                    user: {
+                        "live": True,
+                        "room_id": room,
+                        "title": "en cours",
+                        "since": 1000.0,
+                        "alerted_at": alerted_at,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def make_monitor_after_state(tmp_path, alerted_at, **config_kwargs):
+    """Écrit l'état sur disque AVANT de démarrer (comme un vrai redémarrage)."""
+    write_state(tmp_path / "state.json", "foo", "111", alerted_at=alerted_at)
+    return make_monitor(tmp_path, [live(room="111")], **config_kwargs)
+
+
+def test_startup_alerts_about_a_live_already_in_progress(tmp_path):
+    # Cas typique : on démarre l'app alors que le créateur est déjà en direct.
+    monitor, _, alerts, _ = make_monitor_after_state(tmp_path, alerted_at=None)
+    monitor.check_all_once()
+    assert len(alerts) == 1
+
+
+def test_startup_does_not_repeat_a_recent_alert(tmp_path):
+    monitor, _, alerts, _ = make_monitor_after_state(
+        tmp_path, alerted_at=time.time() - 60
+    )
+    monitor.check_all_once()
+    assert alerts == []
+
+
+def test_startup_alerts_again_after_the_cooldown(tmp_path):
+    monitor, _, alerts, _ = make_monitor_after_state(
+        tmp_path, alerted_at=time.time() - 24 * 3600
+    )
+    monitor.check_all_once()
+    assert len(alerts) == 1
+
+
+def test_startup_silence_can_be_disabled(tmp_path):
+    monitor, _, alerts, _ = make_monitor_after_state(
+        tmp_path, alerted_at=None, notify_on_start_if_live=False
+    )
+    monitor.check_all_once()
+    assert alerts == []
+
+
+def test_second_cycle_does_not_realert_the_same_live(tmp_path):
+    monitor, _, alerts, _ = make_monitor(tmp_path, [live(room="111")])
+    monitor.check_all_once()  # premier tour : alerte
+    monitor.check_all_once()  # deuxième tour : silence
+    assert len(alerts) == 1
+
+
+def test_snapshot_describes_every_channel(tmp_path):
+    monitor, _, _, _ = make_monitor(
+        tmp_path, [live("foo", room="42"), offline("bar")], channels=("foo", "bar")
+    )
+    monitor.check_all_once()
+    rows = {row["user"]: row for row in monitor.snapshot()}
+    assert rows["foo"]["live"] is True
+    assert rows["foo"]["room_id"] == "42"
+    assert rows["bar"]["live"] is False

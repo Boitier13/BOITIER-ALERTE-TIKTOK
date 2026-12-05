@@ -22,6 +22,8 @@ DEFAULT_CONFIG: dict = {
     "use_tikrec_fallback": True,
     "open_live_on_click": True,
     "notification_sound": True,
+    "notify_on_start_if_live": True,
+    "alert_cooldown_hours": 6,
     "request_delay_seconds": 0.9,
     "request_delay_jitter_seconds": 0.8,
     "waf_max_backoff_seconds": 1800,
@@ -35,6 +37,8 @@ DEFAULTS_TEXT = {
     "use_tikrec_fallback": "Utilise le service gratuit tikrec.com en secours.",
     "open_live_on_click": "Clic sur la notification = ouvre le LIVE dans le navigateur.",
     "notification_sound": "Joue le son Windows avec la notification.",
+    "notify_on_start_if_live": "Prévient au démarrage si quelqu'un est déjà en live.",
+    "alert_cooldown_hours": "Délai avant de re-signaler le même live (heures).",
     "request_delay_seconds": "Pause minimum entre deux pseudos (secondes).",
     "request_delay_jitter_seconds": "Hasard ajouté à cette pause (secondes).",
     "waf_max_backoff_seconds": "Attente maximum quand TikTok bloque temporairement.",
@@ -110,6 +114,16 @@ def cookies_path() -> Path:
     return app_dir() / "cookies.json"
 
 
+def icon_ico_path() -> Path:
+    """Icône des raccourcis et de la zone de notification."""
+    return app_dir() / "livealert.ico"
+
+
+def icon_png_path() -> Path:
+    """Image des toasts Windows (un .ico n'y est pas accepté)."""
+    return app_dir() / "livealert.png"
+
+
 @dataclass
 class Config:
     """Réglages de l'application, avec des valeurs par défaut sûres."""
@@ -121,6 +135,8 @@ class Config:
     use_tikrec_fallback: bool = True
     open_live_on_click: bool = True
     notification_sound: bool = True
+    notify_on_start_if_live: bool = True
+    alert_cooldown_hours: int = 6
     request_delay_seconds: float = 0.9
     request_delay_jitter_seconds: float = 0.8
     waf_max_backoff_seconds: int = 1800
@@ -378,6 +394,32 @@ def extract_usernames(text: str, max_channels: int = 50) -> ChannelList:
             # La liste d'abonnements prime : elle seule décrit les créateurs.
             return _listing_from_names(following or others, max_channels)
     return normalize_channels(text, max_channels)
+
+
+def save_channel_names(names, path: Path | None = None) -> None:
+    """Réécrit la liste des pseudos en conservant les commentaires d'en-tête.
+
+    Utilisé par la fenêtre de gestion : elle ne manipule que des noms, le
+    fichier reste lisible et les explications du modèle sont préservées.
+    """
+    path = path or channels_path()
+    comments = []
+    if path.exists():
+        try:
+            for line in path.read_text(
+                encoding="utf-8-sig", errors="replace"
+            ).splitlines():
+                if line.strip().startswith("#"):
+                    comments.append(line)
+        except OSError:
+            comments = []
+
+    lines = []
+    if comments:
+        lines.extend(comments)
+        lines.append("")
+    lines.extend(f"@{name.lstrip('@').strip()}" for name in names)
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
 
 CHANNELS_TEMPLATE = """\

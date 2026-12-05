@@ -1,8 +1,9 @@
 # LiveAlert TikTok — mode d'emploi
 
-Une petite icône près de l'horloge. Quand un créateur que tu surveilles
-passe en LIVE sur TikTok, une **notification Windows** apparaît. Rien
-d'autre : **aucun enregistrement**, aucune vidéo téléchargée.
+Une **fenêtre** où tu gères ta liste (ajouter, coller, supprimer, voir qui
+est en direct) et une **petite icône** près de l'horloge. Quand un créateur
+que tu surveilles passe en LIVE sur TikTok, une **notification Windows**
+apparaît. Rien d'autre : **aucun enregistrement**, aucune vidéo téléchargée.
 
 > Ce programme est indépendant du reste du dépôt. Tu peux ignorer
 > complètement l'outil d'enregistrement fourni à la racine.
@@ -16,6 +17,7 @@ d'autre : **aucun enregistrement**, aucune vidéo téléchargée.
 | Surveille en continu jusqu'à **50 pseudos** choisis par toi | N'enregistre pas les LIVE |
 | Notification Windows + son quand un créateur passe en direct | Ne demande aucune clé, aucun abonnement |
 | Clic sur la notification = le LIVE s'ouvre dans le navigateur | Ne se connecte pas à ton compte (sauf si tu ajoutes tes cookies) |
+| **Fenêtre de gestion** : ajouter, coller, supprimer, voir qui est en direct | Ne t'oblige plus à taper dans un fichier `.txt` |
 | Tourne en arrière-plan, icône dans les icônes cachées | Ne consomme quasiment rien (voir § 11) |
 | Relit `channels.txt` tout seul : pas besoin de redémarrer | Ne marche pas si l'ordinateur est éteint (évidemment) |
 
@@ -91,38 +93,53 @@ chaque démarrage de l'ordinateur (**recommandé**). Sinon tape **N**.
 
 Double-clique sur le raccourci **« LiveAlert TikTok »** créé sur le Bureau.
 
-Il ne se passe… rien de visible, et c'est normal :
+Une **fenêtre de gestion** s'ouvre, avec la liste de tes créateurs :
 
-- une **petite icône verte** apparaît près de l'horloge, dans la zone des
-  **icônes cachées** (clique sur la flèche `^` à côté de l'horloge) ;
-- au premier lancement, `channels.txt` s'ouvre dans le Bloc-notes pour que
-  tu puisses y mettre tes pseudos (étape 5).
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ 3 pseudos · 1 en direct        [Tester] [Vérifier] [Pause]       │
+├──────────────────────────────────────────────────────────────────┤
+│ Créateur              État          Détail                        │
+│ @gros_createur_live   EN DIRECT     gros match ce soir            │
+│ @cuisine_et_delices   hors ligne                                  │
+│ @football_live_ci     en attente    pas encore vérifié            │
+├──────────────────────────────────────────────────────────────────┤
+│ Ajouter un pseudo : [____________________] [Ajouter]              │
+│ [Coller une liste…] [Importer un fichier…] [Supprimer] [Quitter]  │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+Une **petite icône verte** apparaît aussi près de l'horloge, dans la zone des
+**icônes cachées** (flèche `^`). Si tu fermes la fenêtre, **la surveillance
+continue** : pour la rouvrir, clic droit sur l'icône → « Ouvrir la fenêtre ».
 
 Pour garder l'icône toujours visible : clic sur `^`, puis **glisse l'icône
 vers la barre des tâches** ; ou clic droit sur la barre des tâches →
 « Paramètres de la barre des tâches » → « Autres icônes de la zone de
 notification » → active **LiveAlert TikTok**.
 
-### Étape 5 — Ajouter tes pseudos
+### Étape 5 — Ajouter tes pseudos (dans la fenêtre)
 
-Trois façons, au choix :
+Trois boutons suffisent, plus besoin d'ouvrir un fichier :
 
-- **Menu de l'icône → « Ouvrir la liste des pseudos »** : écris un pseudo par
-  ligne, enregistre (`Ctrl+S`), c'est tout. **Inutile de redémarrer** :
-  LiveAlert relit le fichier au tour suivant (ou clic droit → « Vérifier
-  maintenant » pour ne pas attendre).
-- **Glisser-déposer un fichier** sur `5-Ajouter-depuis-un-fichier.bat`
-  (page TikTok copiée, export JSON, simple liste).
-- **En vrac dans `channels.txt`** : colle n'importe quel texte, le programme
-  ne garde que les pseudos et ignore les doublons.
+- **Coller une liste…** : copie la page « Abonnements » de TikTok
+  (`Ctrl+A`, `Ctrl+C`), clique, et **colle** (`Ctrl+V`). Le presse-papiers est
+  déjà pré-rempli : il ne reste qu'à valider. Tout ce qui n'est pas un pseudo
+  est ignoré.
+- **Importer un fichier…** : choisis l'export TikTok `.json` ou un fichier
+  texte ; même résultat.
+- **Champ « Ajouter un pseudo »** : pour un seul nom, valide avec `Entrée`.
 
-Les trois écritures fonctionnent dans `channels.txt` :
+Les trois écritures sont acceptées : `nom`, `@nom`, ou l'adresse complète du
+profil. La liste est enregistrée automatiquement, sans redémarrage.
 
-```
-charlidamelio
-@tiktok
-https://www.tiktok.com/@un_autre_pseudo
-```
+> **Maximum 50 pseudos** (la fenêtre indique « 12/50 »). Au-delà, un message
+> te prévient : supprime des lignes (sélection puis « Supprimer », ou touche
+> `Suppr`) avant d'en ajouter d'autres.
+
+*Pour les cas particuliers (copier une liste ailleurs, script), le fichier
+`channels.txt` reste utilisable : menu de l'icône → « Ouvrir la liste des
+pseudos ». Il est relu tout seul.*
 
 > **Maximum 50 pseudos.** Au-delà, les suivants sont ignorés (le journal
 > l'indique). **Où trouver la liste de tes créateurs : voir § 4.**
@@ -168,14 +185,14 @@ Ensuite, tu choisis :
 4. **Fais défiler jusqu'en bas** : la liste se charge au fur et à mesure.
    Si elle est longue, descends par étapes et fais plusieurs copies.
 5. Sur la page, `Ctrl+A` puis `Ctrl+C`.
-6. Colle dans un fichier texte (Bloc-notes → `Ctrl+V` → enregistrer sous
-   `mes-abonnements.txt` dans `C:\LiveAlert`).
-7. **Glisse ce fichier sur `4-Voir-ma-liste.bat`** pour l'afficher, puis sur
-   `5-Ajouter-depuis-un-fichier.bat` si tu veux tout garder.
+6. Dans la fenêtre de LiveAlert, clique sur **« Coller une liste… »** : le
+   texte est déjà là (`Ctrl+V` si besoin), clique sur « Ajouter ces pseudos ».
+7. La liste s'affiche avec une case par personne : garde celles qui
+   t'intéressent, supprime les autres (« Supprimer la sélection »).
 
-> Tu peux aussi coller directement dans `channels.txt` (menu de l'icône →
-> « Ouvrir la liste des pseudos »). Le programme ignore les noms d'affichage,
-> la mise en page et les doublons.
+*Variante sans la fenêtre :* enregistre la copie dans un fichier texte et
+glisse-le sur `4-Voir-ma-liste.bat` (affichage seul) ou
+`5-Ajouter-depuis-un-fichier.bat` (ajout).
 
 ### Méthode B — l'export de données TikTok *(le plus complet, une seule fois)*
 
@@ -264,10 +281,11 @@ Clic droit sur l'icône (ou clic gauche : « Vérifier maintenant ») :
 
 | Menu | Effet |
 |---|---|
+| **Ouvrir la fenêtre** | Ramène la fenêtre de gestion |
 | *(ligne du haut)* | État : nombre de pseudos et qui est en direct |
 | **En direct** → *Ouvrir @pseudo* | Ouvre le LIVE dans ton navigateur |
 | **Vérifier maintenant** | Force un contrôle immédiat |
-| **Ouvrir la liste des pseudos** | Ouvre `channels.txt` dans le Bloc-notes |
+| **Ouvrir la liste des pseudos** | Ouvre `channels.txt` (utile pour copier la liste ailleurs) |
 | **Ouvrir le journal** | Ouvre `livealert.log` (historique technique) |
 | **Ouvrir les réglages** | Ouvre `config.json` (voir § 8) |
 | **Tester une notification** | Envoie un toast de démonstration |
@@ -288,13 +306,14 @@ Couleurs de l'icône :
 
 | Fichier | Rôle | À modifier ? |
 |---|---|---|
-| `channels.txt` | **Tes pseudos** (1 par ligne, max 50) | ✅ oui |
+| `channels.txt` | Ta liste (écrite par la fenêtre) | plus la peine d'y toucher |
 | `config.json` | Réglages (rythme, son, etc.) | si besoin |
 | `livealert.log` | Journal : ce qui a été vérifié, alertes, erreurs | non (lecture) |
 | `state.json` | Mémoire des LIVE déjà signalés (évite les doublons) | non |
 | `cookies.json` | Facultatif : aide si TikTok demande une connexion | voir § 10 |
 | `.venv\` | Les bibliothèques Python installées | ne pas toucher |
 | `2-Diagnostic.bat` | Test des notifications + vérification unique | à lancer |
+| `1-Installer.bat` | Installe les bibliothèques (une seule fois) | une fois |
 | `4-Voir-ma-liste.bat` | Affiche les pseudos d'un fichier, **sans rien modifier** | § 4 |
 | `5-Ajouter-depuis-un-fichier.bat` | Ajoute les pseudos d'un fichier (glisser-déposer) | § 4 |
 | *(avancé)* `--probe @pseudo` | Diagnostic détaillé de la réponse TikTok | si problème |
@@ -316,6 +335,8 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
   "use_tikrec_fallback": true,
   "open_live_on_click": true,
   "notification_sound": true,
+  "notify_on_start_if_live": true,
+  "alert_cooldown_hours": 6,
   "request_delay_seconds": 0.9,
   "request_delay_jitter_seconds": 0.8,
   "waf_max_backoff_seconds": 1800
@@ -331,6 +352,8 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 | `use_tikrec_fallback` | Utilise le service gratuit tikrec.com **seulement** si la lecture directe échoue | `true` ; `false` = 100 % sans tiers |
 | `open_live_on_click` | Clic sur la notification = ouvre le LIVE | `true` |
 | `notification_sound` | Son Windows avec la notification | `true` |
+| `notify_on_start_if_live` | Prévient au démarrage si quelqu'un est **déjà** en direct | `true` — à laisser, sinon un LIVE en cours au lancement reste muet |
+| `alert_cooldown_hours` | Délai avant de re-signaler le même LIVE après un redémarrage | 6 |
 | `request_delay_seconds` / `..._jitter_seconds` | Pause (aléatoire) entre deux pseudos | laisse tel quel : c'est ce qui évite le blocage |
 | `waf_max_backoff_seconds` | Attente maximum si TikTok bloque | 1800 (30 min) |
 
@@ -358,15 +381,54 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 
 ### La notification ne s'affiche pas
 
-1. Lance `2-Diagnostic.bat` : le test dit tout de suite si Windows accepte
-   les notifications.
-2. **Assistance à la concentration / Ne pas déranger** (Windows 10) :
-   Paramètres → Système → **Assistance à la concentration** →
-   « Désactivée » (ou ajoute LiveAlert dans les exceptions).
-3. Paramètres → Système → **Notifications et actions** : notifications
-   **activées**, et « LiveAlert TikTok » autorisé dans la liste.
-4. Mode **Ne pas déranger** du bureau (icône lune dans le centre de
-   notifications) : à désactiver.
+**D'abord : teste-la.**
+
+- Dans la fenêtre : bouton **« Tester la notification »**.
+- Ou `2-Diagnostic.bat` (en bas du rapport), ou :
+
+```
+"C:\LiveAlert\.venv\Scripts\python.exe" LiveAlert.pyw --test-notify
+```
+
+La fenêtre affiche la méthode utilisée et le message d'erreur exact.
+
+**Les trois causes possibles, dans l'ordre :**
+
+1. **Windows est en mode silencieux** — le test ne s'affiche pas non plus :
+   - Paramètres → Système → **Assistance à la concentration** →
+     « **Désactivée** » (Windows 10) ;
+   - Paramètres → Système → **Notifications et actions** : notifications
+     **activées** ; cherche « LiveAlert TikTok » et autorise-le ;
+   - icône **lune** dans le centre de notifications (Ne pas déranger) : clic
+     pour désactiver.
+2. **Le créateur était déjà en direct quand LiveAlert a démarré** — c'est le
+   cas le plus fréquent. Avant la version 1.1, seul un *changement* d'état
+   déclenchait l'alerte : un LIVE en cours au lancement ne sonnait pas. C'est
+   corrigé (`notify_on_start_if_live`, un rappel par LIVE toutes les 6 h).
+   Tu peux le vérifier dans la fenêtre : la ligne est en **EN DIRECT**, mais
+   sans alerte.
+3. **Deux copies se disputent le fichier d'historique** — si tu as lancé
+   `--check` et l'application en même temps, l'état a pu être écrit par
+   erreur. Ferme tout, supprime `state.json` dans `C:\LiveAlert`, relance :
+   les LIVE en cours seront re-signalés.
+
+> Le fichier `livealert.log` (bouton **« Journal »**) indique toujours la
+> dernière tentative : `envoyée via winotify`, `PowerShell code …`, ou
+> `journal seulement (pas de notification système)`. C'est la première chose
+> à lire.
+
+### J'ai vu « EN DIRECT » mais aucune notification
+
+Voir le point **2** ci-dessus. Depuis la version 1.1 :
+
+- un LIVE **déjà en cours** au démarrage est signalé une fois ;
+- un LIVE qui **commence** pendant que LiveAlert tourne est signalé
+  immédiatement ;
+- un même LIVE n'est **pas** re-signalé avant 6 h (réglable avec
+  `alert_cooldown_hours`).
+
+La commande `--check` (et `2-Diagnostic.bat`) **n'envoie aucune
+notification** : c'est un test en console, il affiche seulement le résultat.
 
 ### Rien ne se passe, aucun pseudo vérifié
 
@@ -413,8 +475,10 @@ TikTok.
 
 ### « LiveAlert tourne déjà »
 
-Une copie est déjà lancée : cherche l'icône dans les icônes cachées. Sinon,
-redémarre l'ordinateur (une copie fantôme s'en va).
+Une copie est déjà lancée : cherche l'icône dans les icônes cachées
+(clic droit → « **Ouvrir la fenêtre** »). Si tu ne la trouves pas, ouvre le
+**Gestionnaire des tâches** (`Ctrl+Maj+Échap`), onglet « Détails », termine
+`pythonw.exe`, puis relance.
 
 ### Le fichier `.bat` ne fait rien / se ferme aussitôt
 
@@ -466,9 +530,14 @@ seconde pour ne pas saturer la connexion.
 6. Les états sont mémorisés dans `state.json` : redémarrer LiveAlert ne
    renvoie pas les alertes déjà reçues.
 
-Le code se lit dans `livealert/` : `detector.py` (détection), `monitor.py`
-(boucle et alertes), `notifier.py` (toasts), `tray.py` (icône),
-`settings.py` (réglages et lecture de `channels.txt`).
+Depuis la version 1.1, un LIVE **déjà en cours au démarrage** est signalé une
+fois (réglage `notify_on_start_if_live`), pour ne jamais laisser croire que la
+surveillance est muette. Le même LIVE n'est pas re-signalé avant
+`alert_cooldown_hours` heures.
+
+Le code se lit dans `livealert/` : `gui.py` (la fenêtre), `detector.py`
+(détection), `monitor.py` (boucle et alertes), `notifier.py` (toasts),
+`tray.py` (icône), `settings.py` (réglages et lecture de `channels.txt`).
 
 ---
 

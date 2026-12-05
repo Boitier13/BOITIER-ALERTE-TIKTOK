@@ -162,9 +162,10 @@ Contributions are welcome! Feel free to open an [issue](https://github.com/Miche
 
 Besoin d'**être prévenu** quand un créateur passe en direct, sans rien
 enregistrer ? Le dossier [`live_alert/`](./live_alert/README_FR.md) contient
-un petit programme Windows indépendant de l'enregistreur : une icône près
-de l'horloge, une liste d'au plus 50 pseudos, une notification Windows quand
-l'un d'eux est en LIVE. Aucune clé, aucun service payant.
+un petit programme Windows indépendant de l'enregistreur : une **fenêtre de
+gestion** (ajouter, coller, supprimer, voir qui est en direct), une icône
+près de l'horloge, une liste d'au plus 50 pseudos, une notification Windows
+quand l'un d'eux est en LIVE. Aucune clé, aucun service payant.
 
 Mode d'emploi pas à pas : **[live_alert/README_FR.md](./live_alert/README_FR.md)**
 

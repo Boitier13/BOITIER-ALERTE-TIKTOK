@@ -1,0 +1,513 @@
+"""Fenêtre de gestion de LiveAlert (Tkinter, fourni avec Python).
+
+Tout ce qui est fastidieux à faire à la main est ici : ajouter/supprimer des
+pseudos, coller une liste entière, voir qui est en direct, mettre en pause,
+tester la notification. Le fichier ``channels.txt`` reste la référence, mais
+on n'a plus besoin de l'ouvrir.
+
+La fenêtre ne fait aucun appel réseau : c'est le moniteur (thread séparé) qui
+travaille. On se contente de lire son état (``monitor.snapshot()``).
+"""
+
+from __future__ import annotations
+
+import queue
+import webbrowser
+from pathlib import Path
+
+from livealert.logbook import get_logger
+from livealert.settings import (
+    APP_TITLE,
+    config_path,
+    extract_usernames,
+    icon_ico_path,
+    log_path,
+    plural,
+    save_channel_names,
+)
+
+REFRESH_MS = 900
+
+COLOR_LIVE = "#c62828"
+COLOR_ERROR = "#d2691e"
+COLOR_IDLE = "#666666"
+
+
+def merge_channels(
+    current: list[str], incoming: list[str], maximum: int
+) -> tuple[list[str], int, bool]:
+    """Ajoute ``incoming`` à ``current`` sans doublon ni dépassement.
+
+    Renvoie (noms retenus, nombre de doublons, limite atteinte).
+    Isolé de Tkinter pour rester testable sans affichage.
+    """
+
+    def key_of(name: str) -> str:
+        return name.strip().lstrip("@").strip().lower()
+
+    known = {key_of(user) for user in current}
+    known.discard("")
+    added: list[str] = []
+    duplicates = 0
+    full = False
+
+    for name in incoming:
+        clean = name.strip().lstrip("@").strip()
+        key = key_of(clean)
+        if not key:
+            continue
+        if key in known:
+            duplicates += 1
+            continue
+        if len(current) + len(added) >= maximum:
+            full = True
+            break
+        known.add(key)
+        added.append(clean)
+    return added, duplicates, full
+
+
+class Window:
+    """Fenêtre principale. Créer l'objet construit l'interface."""
+
+    def __init__(self, monitor, notifier, config, on_quit=None):
+        import tkinter as tk
+        from tkinter import messagebox, ttk
+
+        self.tk = tk
+        self.ttk = ttk
+        self.messagebox = messagebox
+        self.monitor = monitor
+        self.notifier = notifier
+        self.config = config
+        self.on_quit = on_quit
+        self.log = get_logger()
+
+        self._items: dict[str, str] = {}
+        self._order: list[str] = []
+        self._queue: queue.Queue = queue.Queue()
+        self._closed_hint_shown = False
+        self._closing = False
+
+        self.root = tk.Tk()
+        self.root.title(f"{APP_TITLE} — gestion")
+        self.root.geometry("760x520")
+        self.root.minsize(600, 420)
+        try:
+            if icon_ico_path().exists():
+                self.root.iconbitmap(str(icon_ico_path()))
+        except Exception:
+            pass
+
+        self._build()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.root.after(REFRESH_MS, self._pump)
+
+    # -- construction de l'interface --------------------------------------
+
+    def _build(self) -> None:
+        tk, ttk = self.tk, self.ttk
+        root = self.root
+
+        # Bandeau d'état + actions générales
+        top = ttk.Frame(root, padding=(10, 8, 10, 4))
+        top.pack(fill="x")
+        self.status_var = tk.StringVar(value="Démarrage…")
+        ttk.Label(
+            top, textvariable=self.status_var, font=("Segoe UI", 10, "bold")
+        ).pack(side="left")
+
+        self.pause_button = ttk.Button(
+            top, text="Mettre en pause", command=self._toggle_pause
+        )
+        self.pause_button.pack(side="right")
+        ttk.Button(top, text="Vérifier maintenant", command=self._check_now).pack(
+            side="right", padx=6
+        )
+        ttk.Button(top, text="Tester la notification", command=self._test_notify).pack(
+            side="right"
+        )
+
+        # Tableau des pseudos
+        table = ttk.Frame(root, padding=(10, 4))
+        table.pack(fill="both", expand=True)
+        columns = ("pseudo", "etat", "info")
+        self.tree = ttk.Treeview(
+            table, columns=columns, show="headings", selectmode="extended"
+        )
+        self.tree.heading("pseudo", text="Créateur")
+        self.tree.heading("etat", text="État")
+        self.tree.heading("info", text="Détail")
+        self.tree.column("pseudo", width=190, anchor="w")
+        self.tree.column("etat", width=110, anchor="w")
+        self.tree.column("info", width=390, anchor="w")
+        self.tree.tag_configure("live", foreground=COLOR_LIVE)
+        self.tree.tag_configure("error", foreground=COLOR_ERROR)
+        self.tree.tag_configure("idle", foreground=COLOR_IDLE)
+        self.tree.pack(side="left", fill="both", expand=True)
+
+        scroll = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
+        scroll.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=scroll.set)
+        self.tree.bind("<Double-1>", self._open_selected_live)
+        self.tree.bind("<Delete>", lambda _event: self._remove_selected())
+
+        # Zone d'ajout
+        bottom = ttk.Frame(root, padding=(10, 4, 10, 10))
+        bottom.pack(fill="x")
+
+        ttk.Label(bottom, text="Ajouter un pseudo :").grid(row=0, column=0, sticky="w")
+        self.entry = ttk.Entry(bottom)
+        self.entry.grid(row=0, column=1, sticky="ew", padx=(6, 6))
+        self.entry.bind("<Return>", self._on_add_typed)
+        ttk.Button(bottom, text="Ajouter", command=self._on_add_typed).grid(
+            row=0, column=2
+        )
+
+        self.hint_var = tk.StringVar(value="Maximum 50 pseudos.")
+        ttk.Label(bottom, textvariable=self.hint_var, foreground=COLOR_IDLE).grid(
+            row=1, column=0, columnspan=3, sticky="w", pady=(4, 8)
+        )
+
+        buttons = ttk.Frame(bottom)
+        buttons.grid(row=2, column=0, columnspan=3, sticky="ew")
+        ttk.Button(buttons, text="Coller une liste…", command=self._paste_dialog).pack(
+            side="left"
+        )
+        ttk.Button(
+            buttons, text="Importer un fichier…", command=self._import_file
+        ).pack(side="left", padx=6)
+        ttk.Button(
+            buttons, text="Supprimer la sélection", command=self._remove_selected
+        ).pack(side="left")
+        ttk.Button(
+            buttons, text="Ouvrir le LIVE", command=self._open_selected_live
+        ).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Quitter", command=self._quit).pack(side="right")
+        ttk.Button(buttons, text="Journal", command=self._open_log).pack(
+            side="right", padx=6
+        )
+        ttk.Button(buttons, text="Réglages", command=self._open_config).pack(
+            side="right"
+        )
+
+        bottom.columnconfigure(1, weight=1)
+
+    # -- rafraîchissement --------------------------------------------------
+
+    def _pump(self) -> None:
+        """Boucle de rafraîchissement (thread principal Tk)."""
+        if self._closing:
+            return
+        try:
+            while True:
+                event = self._queue.get_nowait()
+                if event == "show":
+                    self._show_now()
+                elif event == "refresh":
+                    self._refresh()
+        except queue.Empty:
+            pass
+        except Exception as exc:
+            self.log.debug(f"File d'événements : {exc!r}")
+
+        try:
+            self._refresh()
+        except Exception as exc:
+            self.log.error(f"Rafraîchissement de la fenêtre : {exc!r}")
+        self.root.after(REFRESH_MS, self._pump)
+
+    def _values(self, row: dict) -> tuple:
+        user = f"@{row['user']}"
+        if row["live"]:
+            state = "EN DIRECT"
+            info = row.get("title") or f"salle {row.get('room_id') or '?'}"
+        elif row["errors"]:
+            state = "erreur"
+            info = (row.get("last_error") or "").split(":", 1)[-1].strip()[:70]
+        elif self.monitor.last_cycle_at is None:
+            state = "en attente"
+            info = "pas encore vérifié"
+        else:
+            state = "hors ligne"
+            info = ""
+        return (user, state, info)
+
+    def _tags(self, row: dict) -> tuple:
+        if row["live"]:
+            return ("live",)
+        if row["errors"]:
+            return ("error",)
+        return ("idle",)
+
+    def _refresh(self) -> None:
+        rows = self.monitor.snapshot()
+        order = [row["user"] for row in rows]
+
+        if order != self._order:
+            self.tree.delete(*self.tree.get_children())
+            self._items.clear()
+            for row in rows:
+                iid = self.tree.insert(
+                    "", "end", values=self._values(row), tags=self._tags(row)
+                )
+                self._items[row["user"]] = iid
+            self._order = order
+        else:
+            for row in rows:
+                iid = self._items.get(row["user"])
+                if iid:
+                    self.tree.item(iid, values=self._values(row), tags=self._tags(row))
+
+        live = sum(1 for row in rows if row["live"])
+        parts = [plural(len(rows), "pseudo")]
+        if live:
+            parts.append(f"{live} en direct")
+        if self.monitor.is_paused:
+            parts.append("surveillance en pause")
+        else:
+            remaining = self.monitor.next_check_in()
+            if remaining is not None:
+                parts.append(
+                    f"prochain contrôle dans {remaining // 60} min {remaining % 60:02d} s"
+                )
+        self.status_var.set("  ·  ".join(parts))
+        self.pause_button.configure(
+            text="Reprendre" if self.monitor.is_paused else "Mettre en pause"
+        )
+        if rows:
+            self.hint_var.set(
+                f"{len(rows)}/{self.config.max_channels} pseudos — "
+                "double-clic sur un LIVE pour l'ouvrir"
+            )
+        else:
+            self.hint_var.set(
+                "Ta liste est vide : tape un pseudo ci-dessus ou clique sur "
+                "« Coller une liste… ». C'est tout, la surveillance démarre seule."
+            )
+
+    # -- actions -----------------------------------------------------------
+
+    def _check_now(self) -> None:
+        if self.monitor.is_paused:
+            self.monitor.resume()
+        self.monitor.check_now()
+
+    def _toggle_pause(self) -> None:
+        self.monitor.toggle_pause()
+        self._refresh()
+
+    def _test_notify(self) -> None:
+        ok = self.notifier.test()
+        method = self.notifier.backend
+        if ok:
+            self.messagebox.showinfo(
+                "Test de notification",
+                f"Notification envoyée ({method}).\n\n"
+                "Tu devrais la voir en bas à droite de l'écran.",
+            )
+        else:
+            self.messagebox.showwarning(
+                "Test de notification",
+                "Windows n'a pas affiché la notification.\n\n"
+                + "\n".join(self.notifier.diagnose())
+                + "\n\nVérifie aussi l'« Assistance à la concentration » "
+                "dans les paramètres Windows.",
+            )
+
+    def _on_add_typed(self, _event=None) -> None:
+        text = self.entry.get().strip()
+        if not text:
+            return
+        self.entry.delete(0, "end")
+        self._add_text(text)
+
+    def _add_text(self, text: str) -> None:
+        listing = extract_usernames(text, max_channels=10_000)
+        if not listing.channels:
+            self.messagebox.showinfo(
+                "Aucun pseudo reconnu",
+                "Ce texte ne contient pas de pseudo TikTok.\n\n"
+                "Écritures acceptées : @nom, nom, ou l'adresse complète du profil.",
+            )
+            return
+        self._add_names(listing.channels)
+
+    def _add_names(self, names: list[str]) -> None:
+        current = list(self.monitor.channels)
+        added, duplicates, full = merge_channels(
+            current, names, self.config.max_channels
+        )
+
+        if added:
+            save_channel_names(current + added)
+            self.monitor.reload_channels(force=True)
+            self._queue.put("refresh")
+
+        message = []
+        if added:
+            message.append(f"{plural(len(added), 'pseudo')} ajouté(s).")
+        if duplicates:
+            message.append(f"{duplicates} déjà présent(s).")
+        if full:
+            message.append(
+                f"Limite de {self.config.max_channels} pseudos atteinte : "
+                "les suivants n'ont pas été ajoutés."
+            )
+        if not added and not full:
+            message.append("Rien à ajouter.")
+        self.messagebox.showinfo("Ajout", "\n".join(message))
+
+    def _paste_dialog(self) -> None:
+        tk, ttk = self.tk, self.ttk
+        top = tk.Toplevel(self.root)
+        top.title("Coller une liste de créateurs")
+        top.geometry("620x400")
+        top.transient(self.root)
+
+        ttk.Label(
+            top,
+            text=(
+                "Colle ici la page « Abonnements » de TikTok (Ctrl+A/Ctrl+C), "
+                "un export, ou une liste de pseudos.\n"
+                "Seuls les pseudos seront conservés."
+            ),
+            justify="left",
+        ).pack(anchor="w", padx=10, pady=(10, 4))
+
+        text = tk.Text(top, wrap="word", height=15)
+        text.pack(fill="both", expand=True, padx=10, pady=6)
+        try:
+            clip = self.root.clipboard_get()
+            if clip:
+                text.insert("1.0", clip)
+        except Exception:
+            pass
+
+        bar = ttk.Frame(top)
+        bar.pack(fill="x", padx=10, pady=(0, 10))
+
+        def confirm() -> None:
+            content = text.get("1.0", "end")
+            top.destroy()
+            self._add_text(content)
+
+        ttk.Button(bar, text="Ajouter ces pseudos", command=confirm).pack(side="right")
+        ttk.Button(bar, text="Annuler", command=top.destroy).pack(side="right", padx=6)
+
+    def _import_file(self) -> None:
+        from tkinter import filedialog
+
+        path = filedialog.askopenfilename(
+            title="Choisir un fichier contenant tes créateurs",
+            filetypes=[
+                ("Fichiers texte ou JSON", "*.txt *.json *.html *.csv"),
+                ("Tous les fichiers", "*.*"),
+            ],
+        )
+        if not path:
+            return
+        try:
+            text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as exc:
+            self.messagebox.showerror("Lecture impossible", str(exc))
+            return
+        self._add_text(text)
+
+    def _remove_selected(self) -> None:
+        selected = self.tree.selection()
+        if not selected:
+            self.messagebox.showinfo(
+                "Supprimer",
+                "Sélectionne d'abord un ou plusieurs pseudos dans la liste.",
+            )
+            return
+        names = {self.tree.item(iid, "values")[0].lstrip("@") for iid in selected}
+        if not self.messagebox.askokcancel(
+            "Supprimer",
+            f"Ne plus surveiller : {', '.join(sorted('@' + n for n in names))} ?",
+        ):
+            return
+        remaining = [user for user in self.monitor.channels if user not in names]
+        save_channel_names(remaining)
+        self.monitor.reload_channels(force=True)
+        self._queue.put("refresh")
+
+    def _open_selected_live(self, _event=None) -> None:
+        selected = self.tree.selection()
+        if not selected:
+            return
+        name = self.tree.item(selected[0], "values")[0].lstrip("@")
+        try:
+            webbrowser.open(f"https://www.tiktok.com/@{name}/live")
+        except Exception as exc:
+            self.log.warning(f"Ouverture du LIVE impossible : {exc!r}")
+
+    def _open_log(self) -> None:
+        from livealert.tray import open_path
+
+        open_path(log_path())
+
+    def _open_config(self) -> None:
+        from livealert.tray import open_path
+
+        open_path(config_path())
+
+    # -- fermeture ---------------------------------------------------------
+
+    def _on_close(self) -> None:
+        """La croix ne quitte pas : la surveillance continue dans l'icône."""
+        self.root.withdraw()
+        if not self._closed_hint_shown:
+            self._closed_hint_shown = True
+            try:
+                self.notifier.send_text(
+                    "LiveAlert continue en arrière-plan",
+                    "La surveillance reste active (icône près de l'horloge). "
+                    "Clic droit sur l'icône → Ouvrir la fenêtre.",
+                )
+            except Exception:
+                pass
+
+    def _quit(self) -> None:
+        if not self.messagebox.askokcancel(
+            "Quitter LiveAlert", "Arrêter la surveillance et fermer le programme ?"
+        ):
+            return
+        self._closing = True
+        try:
+            self.monitor.stop()
+        finally:
+            try:
+                if self.on_quit:
+                    self.on_quit()
+            finally:
+                self.root.destroy()
+
+    def _show_now(self) -> None:
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
+        except Exception:
+            pass
+
+    # -- API pour le reste du programme -----------------------------------
+
+    def show(self) -> None:
+        """Demande l'affichage (appelable depuis un autre thread)."""
+        self._queue.put("show")
+
+    def notify_change(self) -> None:
+        self._queue.put("refresh")
+
+    def mainloop(self) -> None:
+        try:
+            self.root.mainloop()
+        except KeyboardInterrupt:
+            self._quit()
+
+
+def create(monitor, notifier, config, on_quit=None) -> Window:
+    """Construit la fenêtre (sans l'afficher : elle apparaît au mainloop)."""
+    return Window(monitor, notifier, config, on_quit=on_quit)
