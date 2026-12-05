@@ -66,6 +66,13 @@ def build_detector(routes, **config_kwargs):
     }
     options.update(config_kwargs)
     config = Config(**options)
+    routes = dict(routes)
+    # Par défaut, l'API de confirmation dit « pas de LIVE » : les tests qui
+    # veulent autre chose fournissent leur propre réponse.
+    routes.setdefault(
+        "api-live/user/room/",
+        FakeResponse(200, data={"statusCode": 0, "data": {}}),
+    )
     session = FakeSession(routes)
     return LiveDetector(config, session=session), session
 
@@ -251,3 +258,178 @@ def test_probe_flags_verification_page():
     )
     info = detector.probe("foo")
     assert info["page_de_verification"] is True
+
+
+# -- les nouveaux garde-fous (LIVE vu « hors ligne ») -----------------------
+
+# Une page de LIVE normale, mais qui contient aussi les traductions de
+# l'interface : le texte « live has ended » y figure même quand ça tourne.
+I18N_PAGE = (
+    '<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" '
+    'type="application/json">'
+    '{"webapp.live-detail":{"liveRoom":{"roomId":"7461234567890123456",'
+    '"status":2,"title":"Culte en direct",'
+    '"streamData":{"pull_data":{"x":1}},'
+    '"owner":{"uniqueId":"pasteurmennard"}}},'
+    '"i18n":{"live_has_ended":"Le LIVE est terminé",'
+    '"live_is_over":"This live has ended"}}'
+    "</script></html>"
+)
+
+API_LIVE = FakeResponse(
+    200,
+    data={
+        "statusCode": 0,
+        "data": {
+            "liveRoom": {
+                "id_str": "7461234567890123456",
+                "status": 2,
+                "title": "Culte en direct",
+                "owner": {"uniqueId": "pasteurmennard"},
+            }
+        },
+    },
+)
+
+
+def test_an_interface_string_mentioning_the_end_is_not_a_verdict():
+    """Le piège corrigé : « live has ended » traîne dans chaque page."""
+    detector, _ = build_detector(
+        {"@pasteurmennard/live": FakeResponse(200, text=I18N_PAGE)}
+    )
+    status = detector.check("pasteurmennard")
+    assert status.live is True
+    assert status.method == "page"
+
+
+def test_redirect_to_profile_but_the_api_says_live():
+    """Le cas signalé : page de profil (donc « hors ligne ») alors que ça tourne."""
+    detector, session = build_detector(
+        {
+            "/@pasteurmennard/live": FakeResponse(
+                302, headers={"Location": "https://www.tiktok.com/@pasteurmennard"}
+            ),
+            "api-live/user/room/": API_LIVE,
+        }
+    )
+    status = detector.check("pasteurmennard")
+    assert status.live is True
+    assert status.method == "api"
+    assert status.room_id == "7461234567890123456"
+    # deux avis ont bien été demandés
+    assert len(session.calls) == 2
+
+
+def test_a_room_of_someone_else_is_ignored():
+    """TikTok glisse des LIVE recommandés : ils ne concernent pas ce créateur."""
+    page = (
+        '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">'
+        '{"suggested":[{"roomId":"7411111111111111111","status":2,'
+        '"owner":{"uniqueId":"autre_createur"},"streamData":{}}]}'
+        "</script>"
+    )
+    detector, _ = build_detector({"@foo/live": FakeResponse(200, text=page)})
+    status = detector.check("foo")
+    assert status.live is False  # l'API de confirmation dit « pas de LIVE »
+
+
+def test_a_foreign_live_room_does_not_create_a_false_alert():
+    page = (
+        '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">'
+        '{"suggested":[{"roomId":"7411111111111111111","status":2,'
+        '"owner":{"uniqueId":"autre_createur"},"streamData":{}}]}'
+        "</script>"
+    )
+    detector, _ = build_detector(
+        {
+            "@foo/live": FakeResponse(200, text=page),
+            "api-live/user/room/": FakeResponse(
+                200, data={"statusCode": 0, "data": {}}
+            ),
+        }
+    )
+    status = detector.check("foo")
+    assert status.live is False
+
+
+def test_own_ended_room_is_offline_without_a_second_request():
+    detector, session = build_detector(
+        {"@foo/live": FakeResponse(200, text=OFFLINE_ROOM)}
+    )
+    status = detector.check("foo")
+    assert status.live is False
+    assert len(session.calls) == 1  # inutile de confirmer : la salle est la sienne
+
+
+def test_confirmation_can_be_disabled():
+    detector, session = build_detector(
+        {
+            "/@foo/live": FakeResponse(
+                302, headers={"Location": "https://www.tiktok.com/@foo"}
+            ),
+            "api-live/user/room/": API_LIVE,
+        },
+        confirm_offline_with_api=False,
+    )
+    status = detector.check("foo")
+    assert status.live is False
+    assert len(session.calls) == 1
+
+
+def test_api_room_parsing():
+    detector, _ = build_detector({}, confirm_offline_with_api=True)
+    detector.session = FakeSession({"api-live/user/room/": API_LIVE})
+    room = detector.room_for_user("pasteurmennard")
+    assert room["room_id"] == "7461234567890123456"
+    assert room["title"] == "Culte en direct"
+
+
+def test_api_room_of_an_ended_live_is_none():
+    detector, _ = build_detector({})
+    detector.session = FakeSession(
+        {
+            "api-live/user/room/": FakeResponse(
+                200,
+                data={
+                    "statusCode": 0,
+                    "data": {"liveRoom": {"id_str": "74", "status": 4}},
+                },
+            )
+        }
+    )
+    assert detector.room_for_user("foo") is None
+
+
+def test_api_room_belonging_to_another_user_is_ignored():
+    detector, _ = build_detector({})
+    detector.session = FakeSession(
+        {
+            "api-live/user/room/": FakeResponse(
+                200,
+                data={
+                    "statusCode": 0,
+                    "data": {
+                        "liveRoom": {
+                            "id_str": "74",
+                            "status": 2,
+                            "owner": {"uniqueId": "quelqu_un_dautre"},
+                        }
+                    },
+                },
+            )
+        }
+    )
+    assert detector.room_for_user("foo") is None
+
+
+def test_api_error_status_is_reported():
+    import pytest
+
+    from livealert.detector import NetworkFailure
+
+    detector, _ = build_detector({})
+    detector.session = FakeSession(
+        {"api-live/user/room/": FakeResponse(200, data={"statusCode": 10221})}
+    )
+    with pytest.raises(NetworkFailure):
+        detector.room_for_user("foo")

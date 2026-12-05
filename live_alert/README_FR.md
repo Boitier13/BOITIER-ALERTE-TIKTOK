@@ -491,6 +491,23 @@ La fenêtre affiche la méthode utilisée et le message d'erreur exact.
 > `journal seulement (pas de notification système)`. C'est la première chose
 > à lire.
 
+### Un créateur est en direct sur TikTok, mais LiveAlert dit « hors ligne »
+
+C'est un problème de **lecture de la page** par le programme (TikTok change
+souvent son code). Depuis la version 1.4.0, LiveAlert demande un **second
+avis** à l'API du site avant de conclure « hors ligne » : la plupart de ces
+erreurs ont disparu.
+
+S'il en reste, aide-moi à corriger en 30 secondes :
+
+1. Sélectionne le créateur dans la liste.
+2. Clique sur **« Diagnostic »**.
+3. Clique sur **« Copier »** et colle le texte dans notre conversation.
+
+Ce texte contient tout ce que TikTok répond à ta machine (code HTTP,
+redirection, taille de la page, salle lue, avis de l'API). Avec ça, la
+correction est précise au lieu d'être devinée.
+
 ### J'ai vu « EN DIRECT » mais aucune notification
 
 Voir le point **2** ci-dessus. Depuis la version 1.1 :

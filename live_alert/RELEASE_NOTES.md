@@ -1,4 +1,4 @@
-**LiveAlert TikTok 1.3.1 — Windows 64 bits**
+**LiveAlert TikTok 1.4.0 — Windows 64 bits**
 
 Télécharge `LiveAlert.exe` (ou `LiveAlert-Windows.zip` si tu préfères un
 dossier), puis **double-clique** : la fenêtre s'ouvre. Rien à installer, pas
@@ -33,6 +33,18 @@ même »**.
 
 Place `LiveAlert.exe` dans un dossier à toi (par exemple `C:\LiveAlert`) :
 `channels.txt` (ta liste), `config.json` et `livealert.log` sont créés à côté.
+
+**Nouveau 1.4.0**
+
+- **Correction importante : un LIVE pouvait être annoncé « hors ligne ».**
+  Deux causes trouvées : le programme cherchait la phrase « live est
+  terminé » dans toute la page (elle y figure même quand ça tourne), et il
+  concluait « hors ligne » sur un seul avis. Il demande maintenant un second
+  avis à l'API du site, et ignore les LIVE recommandés d'autres créateurs
+  qui apparaissent dans la page.
+- **Bouton « Diagnostic »** : sélectionne un créateur, clique, et LiveAlert
+  affiche tout ce que TikTok répond. Un bouton « Copier » pour me l'envoyer
+  si quelque chose cloche.
 
 **Nouveau 1.3.1**
 

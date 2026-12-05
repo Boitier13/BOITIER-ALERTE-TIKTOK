@@ -52,12 +52,32 @@ _REHYDRATION_RE = re.compile(
 )
 _ROOM_ID_RE = re.compile(r'"roomId"\s*:\s*"?(\d{8,})"?')
 _STATUS_RE = re.compile(r'"status"\s*:\s*"?(\d{1,2})"?')
-_ENDED_MARKERS = (
-    "live est terminé",
-    "live has ended",
-    "this live has ended",
-    "live is over",
-)
+# Ancien repère « ce LIVE est terminé » : retiré. TikTok embarque ses
+# traductions dans chaque page, si bien que la chaîne « live has ended »
+# apparaît même sur un LIVE en cours — d'où des « hors ligne » à tort. Le
+# statut de la salle et l'API de confirmation suffisent.
+
+# Paramètres de l'API web qui donne la salle LIVE courante d'un pseudo
+# (c'est l'appel que fait le lecteur du site). Aucune clé, aucun cookie.
+API_LIVE_PARAMS = {
+    "aid": "1988",
+    "app_name": "tiktok_web",
+    "device_platform": "web_pc",
+    "channel": "tiktok_web",
+    "browser_language": "fr-FR",
+    "browser_name": "Mozilla",
+    "browser_online": "true",
+    "browser_platform": "Win32",
+    "cookie_enabled": "true",
+    "focus_state": "true",
+    "from_page": "user",
+    "history_len": "3",
+    "is_fullscreen": "false",
+    "is_page_visible": "true",
+    "language": "fr",
+    "os": "windows",
+    "webcast_language": "fr",
+}
 
 
 class DetectorError(Exception):
@@ -121,12 +141,28 @@ def _clean_title(value) -> str | None:
     return title[:120] or None
 
 
-def parse_live_room(page: str) -> dict | None:
+def _owner_of(node: dict) -> str:
+    owner = node.get("owner")
+    if not isinstance(owner, dict):
+        return ""
+    for key in ("uniqueId", "unique_id", "uniqueid", "display_id", "displayId"):
+        value = owner.get(key)
+        if isinstance(value, str) and value:
+            return value.lstrip("@").lower()
+    return ""
+
+
+def parse_live_room(page: str, user: str | None = None) -> dict | None:
     """Extrait les infos de LIVE d'une page TikTok.
 
-    Retourne ``{"room_id", "status", "title", "confirmed"}`` ou ``None`` si la
-    page ne contient aucune information de LIVE.
+    Retourne ``{"room_id", "status", "title", "confirmed", "mine"}`` ou
+    ``None`` si la page ne contient aucune information de LIVE.
+
+    ``user`` permet d'écarter les salles d'*autres* créateurs (TikTok glisse
+    des LIVE recommandés dans la page). Se fier à la mauvaise salle donnait
+    des « hors ligne » alors que le créateur était bien en direct.
     """
+    wanted = (user or "").lstrip("@").lower()
     if not page:
         return None
 
@@ -147,7 +183,12 @@ def parse_live_room(page: str) -> dict | None:
                 continue
             if not str(status).isdigit():
                 continue
+            owner = _owner_of(node)
+            if wanted and owner and owner != wanted:
+                continue  # salle d'un autre créateur : on l'ignore
             score = 0
+            if wanted and owner == wanted:
+                score += 10
             if node.get("streamData"):
                 score += 2
             if isinstance(node.get("owner"), dict):
@@ -159,11 +200,14 @@ def parse_live_room(page: str) -> dict | None:
     if candidates:
         candidates.sort(key=lambda item: item[0], reverse=True)
         best = candidates[0][1]
+        owner = _owner_of(best)
         return {
             "room_id": str(best.get("roomId")),
             "status": str(best.get("status")),
             "title": _clean_title(best.get("title")),
             "confirmed": bool(best.get("streamData")),
+            "owner": owner,
+            "mine": bool(wanted and owner == wanted),
         }
 
     # Page sans JSON exploitable : on tente une lecture brute, mais le résultat
@@ -176,6 +220,8 @@ def parse_live_room(page: str) -> dict | None:
             "status": status_match.group(1) if status_match else None,
             "title": None,
             "confirmed": False,
+            "owner": "",
+            "mine": False,
         }
     return None
 
@@ -229,6 +275,97 @@ class LiveDetector:
         room = rooms[0]
         return bool(isinstance(room, dict) and room.get("alive"))
 
+    def room_for_user(self, user: str) -> dict | None:
+        """Salle LIVE actuelle d'un pseudo selon l'API web de TikTok.
+
+        C'est l'appel que fait le lecteur du site : une petite réponse JSON,
+        sans cookie ni clé. ``None`` = pas en direct. Lève ``NetworkFailure``
+        si la réponse n'est pas exploitable (on garde alors l'avis de la page).
+        """
+        params = dict(API_LIVE_PARAMS)
+        params["uniqueId"] = user
+        response = self._get(
+            f"{BASE_URL}/api-live/user/room/",
+            params=params,
+            timeout=API_TIMEOUT,
+            allow_redirects=False,
+        )
+        code = int(getattr(response, "status_code", 0))
+        if code != 200:
+            raise NetworkFailure(f"API LIVE: HTTP {code}")
+
+        data = self._json(response)
+        if not isinstance(data, dict):
+            raise NetworkFailure("API LIVE: réponse inattendue")
+
+        status_code = data.get("statusCode", data.get("status_code"))
+        payload = data.get("data")
+        if payload is None and status_code not in (0, None):
+            raise NetworkFailure(f"API LIVE: statusCode {status_code}")
+        if not isinstance(payload, dict):
+            payload = {}
+
+        room = payload.get("liveRoom") or payload.get("live_room")
+        if not isinstance(room, dict) or not room:
+            return None
+
+        status = room.get("status")
+        if status is not None and str(status) not in ACTIVE_STATUSES:
+            return None
+
+        owner = room.get("owner") if isinstance(room.get("owner"), dict) else {}
+        owner_uid = ""
+        for key in ("uniqueId", "unique_id"):
+            if isinstance(owner.get(key), str):
+                owner_uid = owner[key].lstrip("@").lower()
+                break
+        if owner_uid and owner_uid != user.lstrip("@").lower():
+            return None  # salle recommandée d'un autre créateur
+
+        room_id = (
+            room.get("id_str")
+            or room.get("roomId")
+            or room.get("room_id")
+            or room.get("id")
+        )
+        if not room_id:
+            raise NetworkFailure("API LIVE: salle sans identifiant")
+        return {
+            "room_id": str(room_id),
+            "title": _clean_title(room.get("title")),
+            "status": str(status) if status is not None else None,
+        }
+
+    def _api_says_live(self, user: str) -> LiveStatus | None:
+        """Second avis avant de conclure « hors ligne »."""
+        if not self.config.confirm_offline_with_api:
+            return None
+        try:
+            self.pause_between()
+            room = self.room_for_user(user)
+        except Exception as exc:  # une confirmation ratée ne doit rien casser
+            self.log.debug(f"@{user}: confirmation API impossible ({exc!r})")
+            return None
+        if not room:
+            return None
+        self.log.info(f"@{user}: la page disait « hors ligne », l'API dit EN DIRECT.")
+        return LiveStatus(
+            user=user,
+            live=True,
+            room_id=room.get("room_id"),
+            title=room.get("title"),
+            method="api",
+        )
+
+    def _offline(
+        self, user: str, method: str, room_id: str | None = None
+    ) -> LiveStatus:
+        """Conclut « hors ligne », après confirmation par l'API web."""
+        live = self._api_says_live(user)
+        if live is not None:
+            return live
+        return LiveStatus(user=user, live=False, room_id=room_id, method=method)
+
     # -- méthode 1 : la page du LIVE --------------------------------------
 
     def _check_from_page(self, user: str) -> LiveStatus:
@@ -244,7 +381,7 @@ class LiveDetector:
                 raise CountryBlocked(
                     "TikTok demande une connexion (pays restreint ou compte privé)."
                 )
-            return LiveStatus(user=user, live=False, method="page")
+            return self._offline(user, "page")
 
         if code in (403, 429):
             raise WafBlocked(
@@ -257,20 +394,19 @@ class LiveDetector:
         lowered = page.lower()
         if any(marker in lowered for marker in WAF_MARKERS):
             raise WafBlocked("TikTok affiche une page de vérification (WAF).")
-        if any(marker in lowered for marker in _ENDED_MARKERS):
-            return LiveStatus(user=user, live=False, method="page")
 
-        room = parse_live_room(page)
+        room = parse_live_room(page, user)
         if room is None:
-            return LiveStatus(user=user, live=False, method="page")
+            return self._offline(user, "page")
 
         room_id = room["room_id"]
         status = room["status"]
 
-        # Un statut de salle explicite et non actif (rediffusion, salon fermé)
-        # suffit à conclure : inutile de déranger l'API.
+        # Salle non active : certaine seulement si elle est bien la sienne.
         if status is not None and status not in ACTIVE_STATUSES:
-            return LiveStatus(user=user, live=False, room_id=room_id, method="page")
+            if room["mine"]:
+                return LiveStatus(user=user, live=False, room_id=room_id, method="page")
+            return self._offline(user, "page", room_id=room_id)
 
         # Lecture partielle de la page : on confirme avant de déranger
         # l'utilisateur (une fausse alerte est plus gênante qu'un retard).
@@ -381,8 +517,12 @@ class LiveDetector:
         )
         info["roomId_dans_le_texte"] = bool(_ROOM_ID_RE.search(page))
 
-        room = parse_live_room(page)
+        room = parse_live_room(page, user)
         info["salle_lue"] = room
+        try:
+            info["api_live"] = self.room_for_user(user) or "aucune salle (hors ligne)"
+        except DetectorError as exc:
+            info["api_live"] = f"erreur: {exc}"
         if room:
             try:
                 info["check_alive"] = self.alive_by_room_id(room["room_id"])

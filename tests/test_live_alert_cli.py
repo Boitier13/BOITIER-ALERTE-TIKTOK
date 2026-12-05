@@ -416,3 +416,41 @@ def test_request_show_reports_nothing_running(monkeypatch):
         port = probe.getsockname()[1]
     monkeypatch.setattr(cli, "LOCK_PORT", port)
     assert cli._request_show(timeout=0.3) is False
+
+
+# -- diagnostic affiché dans la fenêtre (texte pur, sans Tkinter) ----------
+
+
+def test_diagnostic_text_is_readable_for_a_live():
+    from livealert.gui import Window
+
+    info = {
+        "pseudo": "pasteurmennard",
+        "url": "https://www.tiktok.com/@pasteurmennard/live",
+        "http": 200,
+        "redirection": "",
+        "taille_page": 812345,
+        "page_de_live": True,
+        "page_de_verification": False,
+        "roomId_dans_le_texte": True,
+        "salle_lue": {
+            "room_id": "7461234567890123456",
+            "status": "2",
+            "owner": "pasteurmennard",
+            "mine": True,
+        },
+        "check_alive": True,
+        "api_live": {"room_id": "7461234567890123456", "title": "Culte en direct"},
+    }
+    text = Window._format_probe(None, "pasteurmennard", info)
+    assert "Réponse HTTP      : 200" in text
+    assert "statut 2" in text
+    assert "c'est bien la sienne" in text
+    assert "API web (salle)   : salle 7461234567890123456" in text
+
+
+def test_diagnostic_text_reports_a_network_failure():
+    from livealert.gui import Window
+
+    text = Window._format_probe(None, "foo", {"pseudo": "foo", "erreur": "Timeout"})
+    assert "ÉCHEC RÉSEAU : Timeout" in text

@@ -22,6 +22,7 @@ DEFAULT_CONFIG: dict = {
     "max_channels": 80,
     "region": "CH",
     "confirm_with_webcast": True,
+    "confirm_offline_with_api": True,
     "use_tikrec_fallback": True,
     "open_live_on_click": True,
     "notification_sound": True,
@@ -136,6 +137,7 @@ class Config:
     max_channels: int = 80
     region: str = "CH"
     confirm_with_webcast: bool = True
+    confirm_offline_with_api: bool = True
     use_tikrec_fallback: bool = True
     open_live_on_click: bool = True
     notification_sound: bool = True

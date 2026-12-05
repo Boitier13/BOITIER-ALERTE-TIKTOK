@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import queue
 import sys
+import time
 import webbrowser
 from pathlib import Path
 
@@ -91,6 +92,9 @@ class Window:
         self._closed_hint_shown = False
         self._closing = False
         self._settings_win = None
+        self._diag_win = None
+        self._diag_text = None
+        self._diag_pending: dict = {}
 
         self.root = tk.Tk()
         self.root.title(f"{APP_TITLE} — gestion")
@@ -179,15 +183,18 @@ class Window:
         ttk.Button(buttons, text="Coller une liste…", command=self._paste_dialog).pack(
             side="left"
         )
-        ttk.Button(
-            buttons, text="Importer un fichier…", command=self._import_file
-        ).pack(side="left", padx=6)
-        ttk.Button(
-            buttons, text="Supprimer la sélection", command=self._remove_selected
-        ).pack(side="left")
+        ttk.Button(buttons, text="Importer…", command=self._import_file).pack(
+            side="left", padx=6
+        )
+        ttk.Button(buttons, text="Supprimer", command=self._remove_selected).pack(
+            side="left"
+        )
         ttk.Button(
             buttons, text="Ouvrir le LIVE", command=self._open_selected_live
         ).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Diagnostic", command=self._diagnose_selected).pack(
+            side="left"
+        )
         ttk.Button(buttons, text="Quitter", command=self._quit).pack(side="right")
         ttk.Button(buttons, text="Journal", command=self._open_log).pack(
             side="right", padx=6
@@ -234,6 +241,8 @@ class Window:
                     self._refresh()
                 elif event == "settings":
                     self._settings_dialog()
+                elif event == "diag":
+                    self._show_diag_result()
         except queue.Empty:
             pass
         except Exception as exc:
@@ -644,6 +653,141 @@ class Window:
             webbrowser.open(f"https://www.tiktok.com/@{name}/live")
         except Exception as exc:
             self.log.warning(f"Ouverture du LIVE impossible : {exc!r}")
+
+    def _diagnose_selected(self) -> None:
+        """Interroge TikTok pour un créateur et montre tout ce qu'il répond."""
+        selection = self.tree.selection()
+        if not selection:
+            self.messagebox.showinfo(
+                "Diagnostic",
+                "Sélectionne d'abord un créateur dans la liste, puis clique "
+                "sur « Diagnostic ».",
+            )
+            return
+        user = self.tree.item(selection[0], "values")[0].lstrip("@")
+        if not user:
+            return
+
+        tk, ttk = self.tk, self.ttk
+        top = tk.Toplevel(self.root)
+        self._diag_win = top
+        top.title(f"Diagnostic — @{user}")
+        top.geometry("760x460")
+        top.transient(self.root)
+
+        self._diag_text = tk.Text(top, wrap="word", height=20)
+        self._diag_text.pack(fill="both", expand=True, padx=10, pady=(10, 4))
+        self._diag_text.insert(
+            "1.0",
+            f"Interrogation de TikTok pour @{user}…\n\n"
+            "Cela prend quelques secondes. Ne ferme pas cette fenêtre.",
+        )
+        self._diag_text.configure(state="disabled")
+
+        bar = ttk.Frame(top)
+        bar.pack(fill="x", padx=10, pady=(0, 10))
+        state = {"text": ""}
+
+        def copy() -> None:
+            if not state["text"]:
+                return
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(state["text"])
+                note.configure(text="Copié ! Colle-le dans la conversation.")
+            except Exception as exc:
+                note.configure(text=f"Copie impossible : {exc}")
+
+        note = ttk.Label(bar, text="", foreground=COLOR_IDLE)
+        note.pack(side="left")
+
+        def close() -> None:
+            self._diag_win = None
+            self._diag_text = None
+            top.destroy()
+
+        ttk.Button(bar, text="Copier", command=copy).pack(side="right")
+        ttk.Button(bar, text="Fermer", command=close).pack(side="right", padx=6)
+        top.protocol("WM_DELETE_WINDOW", close)
+
+        def work() -> None:
+            try:
+                info = self.monitor.detector.probe(user)
+            except Exception as exc:
+                info = {"pseudo": user, "erreur": f"{type(exc).__name__}: {exc}"}
+            self._diag_pending = {"user": user, "text": self._format_probe(user, info)}
+            self._queue.put("diag")
+
+        import threading
+
+        threading.Thread(target=work, name="livealert-diagnostic", daemon=True).start()
+
+    def _format_probe(self, user: str, info: dict) -> str:
+        """Présente le diagnostic en français, sans jargon inutile."""
+        room = info.get("salle_lue")
+        api = info.get("api_live")
+        lines = [
+            f"Diagnostic LiveAlert — @{user}",
+            f"Date : {time.strftime('%d/%m/%Y %H:%M:%S')}",
+            "",
+        ]
+        if "erreur" in info:
+            lines.append(f"ÉCHEC RÉSEAU : {info['erreur']}")
+        else:
+            lines.append(f"Adresse testée    : {info.get('url')}")
+            lines.append(f"Réponse HTTP      : {info.get('http')}")
+            redirect = info.get("redirection") or "(aucune)"
+            lines.append(f"Redirection       : {redirect}")
+            lines.append(f"Taille de la page : {info.get('taille_page')} octets")
+            lines.append(
+                f"Données de LIVE   : {'oui' if info.get('page_de_live') else 'non'}"
+            )
+            lines.append(
+                f"Page de contrôle  : "
+                f"{'oui' if info.get('page_de_verification') else 'non'}"
+            )
+            lines.append(
+                f"'roomId' présent  : "
+                f"{'oui' if info.get('roomId_dans_le_texte') else 'non'}"
+            )
+            if room:
+                owned = "c'est bien la sienne" if room.get("mine") else "pas identifiée"
+                lines.append(
+                    f"Salle lue         : salle {room.get('room_id')}, "
+                    f"statut {room.get('status')}, "
+                    f"propriétaire {room.get('owner') or '?'} ({owned})"
+                )
+            else:
+                lines.append("Salle lue         : aucune")
+            if "check_alive" in info:
+                lines.append(f"Confirmation API  : {info['check_alive']}")
+            if isinstance(api, dict):
+                lines.append(
+                    f"API web (salle)   : salle {api.get('room_id')}, "
+                    f"titre {api.get('title')!r}"
+                )
+            else:
+                lines.append(f"API web (salle)   : {api}")
+        lines.extend(
+            [
+                "",
+                "Envoie ce texte tel quel : il permet de corriger la détection.",
+            ]
+        )
+        return "\n".join(lines)
+
+    def _show_diag_result(self) -> None:
+        payload = self._diag_pending
+        if not payload or self._diag_text is None:
+            return
+        text = payload.get("text", "")
+        try:
+            self._diag_text.configure(state="normal")
+            self._diag_text.delete("1.0", "end")
+            self._diag_text.insert("1.0", text)
+            self._diag_text.configure(state="disabled")
+        except Exception as exc:
+            self.log.warning(f"Affichage du diagnostic impossible : {exc!r}")
 
     INTERVALS = (
         (120, "2 minutes — plus réactif"),
