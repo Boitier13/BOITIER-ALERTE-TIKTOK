@@ -10,6 +10,46 @@ apparaît. Rien d'autre : **aucun enregistrement**, aucune vidéo téléchargée
 
 ---
 
+## ⚡ Le plus simple : `LiveAlert.exe` (rien à installer)
+
+**Télécharge, double-clique, c'est ouvert.** Pas de Python, pas de `.bat`,
+pas de fichier à copier.
+
+1. Télécharge l'exécutable (25 Mo, lien direct, pas de compte) :
+   **https://github.com/Boitier13/BOITIER-ALERTE-TIKTOK/releases/latest/download/LiveAlert.exe**
+
+   *Variante :* `LiveAlert-Windows.zip` (même chose dans un dossier, avec
+   `LISEZ-MOI.txt`).
+2. Mets-le dans un dossier à toi, par exemple `C:\LiveAlert` (crée le dossier,
+   glisse le fichier dedans). Évite de le laisser dans « Téléchargements » :
+   Windows peut le nettoyer.
+3. **Double-clique dessus.** Windows affiche souvent « Windows a protégé
+   votre PC » (le programme n'est pas signé, c'est normal et gratuit) :
+   clique sur **« Informations complémentaires »** puis **« Exécuter quand
+   même »**.
+4. La fenêtre s'ouvre :
+   - **« Coller une liste… »** : copie d'abord ta page « Abonnements » de
+     TikTok (`Ctrl+A`, `Ctrl+C`), clique, puis « Ajouter ces pseudos » ;
+   - ou tape un pseudo dans le champ du bas, puis `Entrée`.
+5. Clique sur **« Tester la notification »** : un toast doit apparaître en
+   bas à droite. S'il n'apparaît pas, lis le message affiché (il dit
+   pourquoi) et va au § 10.
+6. Coche **« Démarrer avec Windows »** : LiveAlert se lancera tout seul à
+   chaque démarrage, tu n'as plus rien à faire.
+
+Les fichiers `channels.txt` (ta liste), `config.json` (réglages) et
+`livealert.log` (journal) sont créés **à côté du `.exe`**. Ne les supprime
+pas : c'est ta liste.
+
+> L'icône reste près de l'horloge quand tu fermes la fenêtre : la
+> surveillance continue. Clic droit dessus → « Ouvrir la fenêtre ».
+
+*La suite de ce guide décrit la version Python (plus longue à installer,
+utile seulement si tu veux modifier le programme ou si l'antivirus bloque
+l'exécutable).*
+
+---
+
 ## 1. Ce que ça fait (et ce que ça ne fait pas)
 
 | ✅ Fait | ❌ Ne fait pas |
@@ -29,10 +69,11 @@ ne pas faire griller ton adresse IP par TikTok.
 
 ## 2. Ce qu'il te faut
 
-- Windows 10 (ou 11), 64 bits — ton Dell OptiPlex 780 convient.
-- **Python 3.11, 3.12 ou 3.13** (gratuit, installé une seule fois).
+- **Avec `LiveAlert.exe` : rien.** Windows 10 (ou 11), 64 bits.
+- **Version Python (plus bas)** : Python 3.11 à 3.13, gratuit, installé une
+  seule fois.
 - Une connexion Internet.
-- Environ 60 Mo de mémoire utilisée quand le programme tourne.
+- Environ 60 à 90 Mo de mémoire utilisée quand le programme tourne.
 
 Aucune carte bancaire, aucune clé, aucun compte à créer.
 
@@ -313,7 +354,8 @@ Couleurs de l'icône :
 | `cookies.json` | Facultatif : aide si TikTok demande une connexion | voir § 10 |
 | `.venv\` | Les bibliothèques Python installées | ne pas toucher |
 | `2-Diagnostic.bat` | Test des notifications + vérification unique | à lancer |
-| `1-Installer.bat` | Installe les bibliothèques (une seule fois) | une fois |
+| `1-Installer.bat` | Installe les bibliothèques (version Python seulement) | une fois |
+| `LiveAlert.exe` | **La version simple** : double-clic, la fenêtre s'ouvre | rien à faire |
 | `4-Voir-ma-liste.bat` | Affiche les pseudos d'un fichier, **sans rien modifier** | § 4 |
 | `5-Ajouter-depuis-un-fichier.bat` | Ajoute les pseudos d'un fichier (glisser-déposer) | § 4 |
 | *(avancé)* `--probe @pseudo` | Diagnostic détaillé de la réponse TikTok | si problème |
@@ -479,6 +521,27 @@ Une copie est déjà lancée : cherche l'icône dans les icônes cachées
 (clic droit → « **Ouvrir la fenêtre** »). Si tu ne la trouves pas, ouvre le
 **Gestionnaire des tâches** (`Ctrl+Maj+Échap`), onglet « Détails », termine
 `pythonw.exe`, puis relance.
+
+### `LiveAlert.exe` ne s'ouvre pas / Windows le supprime
+
+- **« Windows a protégé votre PC »** : clique sur « Informations
+  complémentaires » → « Exécuter quand même ». Le programme n'est pas signé
+  (un certificat coûte 300 €/an) : ce n'est pas un signe de danger.
+- **Windows Defender le supprime ou le met en quarantaine** : c'est un faux
+  positif classique des exécutables Python compactés. Ouvre « Sécurité
+  Windows » → « Protection contre les virus » → « Historique des
+  protections » → « Autoriser sur l'appareil ».
+- **Rien ne se passe au double-clic** : ouvre le Gestionnaire des tâches
+  (`Ctrl+Maj+Échap`), onglet « Détails » ; si `LiveAlert.exe` y est déjà,
+  c'est qu'une copie tourne : regarde l'icône près de l'horloge.
+- **Il s'ouvre puis se ferme aussitôt** : lance-le depuis une invite de
+  commande pour lire l'erreur :
+  ```
+  cd C:\LiveAlert
+  LiveAlert.exe --selftest
+  notepad selftest.txt
+  ```
+  Le rapport indique ce qui manque (fenêtre, notifications, réseau).
 
 ### Le fichier `.bat` ne fait rien / se ferme aussitôt
 

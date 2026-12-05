@@ -167,6 +167,11 @@ gestion** (ajouter, coller, supprimer, voir qui est en direct), une icône
 près de l'horloge, une liste d'au plus 50 pseudos, une notification Windows
 quand l'un d'eux est en LIVE. Aucune clé, aucun service payant.
 
+**Le plus simple :** télécharge
+[`LiveAlert.exe`](https://github.com/Boitier13/BOITIER-ALERTE-TIKTOK/releases/latest/download/LiveAlert.exe)
+(Windows 64 bits, ~25 Mo), double-clique dessus, la fenêtre s'ouvre. Pas de
+Python, rien à installer.
+
 Mode d'emploi pas à pas : **[live_alert/README_FR.md](./live_alert/README_FR.md)**
 
 ## Legal ⚖️
