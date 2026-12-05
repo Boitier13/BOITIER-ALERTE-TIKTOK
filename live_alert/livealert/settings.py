@@ -273,6 +273,26 @@ def load_channels(max_channels: int = 50, path: Path | None = None) -> ChannelLi
     return normalize_channels(text, max_channels)
 
 
+# Clés dont la valeur est une liste de comptes que l'on suit (prioritaires).
+_FOLLOWING_KEYS = {
+    "following",
+    "followings",
+    "followinglist",
+    "following_list",
+    "abonnements",
+}
+
+# Clés dont la valeur est une liste d'abonnés (eux ne nous intéressent pas :
+# ce sont des gens qui nous suivent, pas des créateurs à surveiller).
+_FOLLOWER_KEYS = {
+    "follower",
+    "followers",
+    "followerlist",
+    "follower_list",
+    "abonnes",
+    "abonnés",
+}
+
 # Clés que TikTok utilise (export de données, API) pour le pseudo.
 _HANDLE_KEYS = {
     "username",
@@ -285,19 +305,39 @@ _HANDLE_KEYS = {
 }
 
 
-def _collect_handles(node, found: list, depth: int = 0) -> None:
-    """Parcourt un JSON et récupère les valeurs des clés de type pseudo."""
+def _collect_handles(node, following: list, others: list, depth: int = 0) -> None:
+    """Parcourt un JSON et classe les pseudos trouvés.
+
+    ``following`` reçoit les comptes suivis (ce que l'on veut), ``others``
+    tout le reste (profil, abonnés...). Si l'export contient une liste
+    d'abonnements, elle sera donc préférée au reste.
+    """
     if depth > 25:
         return
     if isinstance(node, dict):
         for key, value in node.items():
-            if isinstance(value, str) and str(key).lower() in _HANDLE_KEYS:
-                found.append(value)
+            low_key = str(key).lower()
+            if isinstance(value, str) and low_key in _HANDLE_KEYS:
+                others.append(value)
+            elif isinstance(value, list) and low_key in _FOLLOWING_KEYS:
+                _collect_list(value, following, depth)
+            elif isinstance(value, list) and low_key in _FOLLOWER_KEYS:
+                continue  # abonnés : inutiles pour la surveillance
             else:
-                _collect_handles(value, found, depth + 1)
+                _collect_handles(value, following, others, depth + 1)
     elif isinstance(node, list):
         for value in node:
-            _collect_handles(value, found, depth + 1)
+            _collect_handles(value, following, others, depth + 1)
+
+
+def _collect_list(items, target: list, depth: int) -> None:
+    """Liste d'abonnements : chaînes directes ou objets imbriqués."""
+    for item in items:
+        if isinstance(item, str):
+            target.append(item)
+        else:
+            # Tout ce qui est trouvé ici appartient aux abonnements.
+            _collect_handles(item, target, target, depth + 1)
 
 
 def _listing_from_names(names, max_channels: int) -> ChannelList:
@@ -332,9 +372,11 @@ def extract_usernames(text: str, max_channels: int = 50) -> ChannelList:
         except ValueError:
             data = None
         if data is not None:
-            handles: list = []
-            _collect_handles(data, handles)
-            return _listing_from_names(handles, max_channels)
+            following: list = []
+            others: list = []
+            _collect_handles(data, following, others)
+            # La liste d'abonnements prime : elle seule décrit les créateurs.
+            return _listing_from_names(following or others, max_channels)
     return normalize_channels(text, max_channels)
 
 

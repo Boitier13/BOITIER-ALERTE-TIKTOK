@@ -138,3 +138,35 @@ def test_extract_usernames_falls_back_to_text_when_json_is_broken():
 def test_extract_usernames_reads_plain_copied_page():
     page = "https://www.tiktok.com/@fan_uno\nFan Uno\n@fan_dos\n"
     assert extract_usernames(page).channels == ["fan_uno", "fan_dos"]
+
+
+def test_extract_usernames_from_plain_list_of_handles():
+    export = '{"Following": ["fan_uno", "Fan.Dos"], "Follower": ["quelquun"]}'
+    # Les abonnés ("Follower") ne doivent pas prendre de place.
+    assert extract_usernames(export).channels == ["fan_uno", "Fan.Dos"]
+
+
+def test_extract_usernames_handles_capitalised_export_keys():
+    # L'export TikTok utilise parfois "UserName" avec des majuscules.
+    export = '{"Profile Map": {"UserName": "mon_compte"}, "Following": [{"UserName": "fan_uno"}]}'
+    # Seuls les comptes suivis sont retenus (pas son propre compte).
+    assert extract_usernames(export).channels == ["fan_uno"]
+
+
+def test_extract_usernames_refuses_followers_only_export():
+    # Mieux vaut zéro pseudo qu'une liste de gens qui nous suivent.
+    export = '{"Follower": [{"UserName": "un_abonne"}]}'
+    assert extract_usernames(export).channels == []
+
+
+def test_extract_usernames_never_mixes_followers_with_following():
+    export = (
+        '{"Following": [{"UserName": "suivi_1"}],'
+        ' "Follower": [{"UserName": "abonne_1"}, {"UserName": "abonne_2"}]}'
+    )
+    assert extract_usernames(export).channels == ["suivi_1"]
+
+
+def test_extract_usernames_from_nested_following_lists():
+    export = '{"data": {"followingList": [{"uniqueId": "a_b"}, {"uniqueId": "c_d"}]}}'
+    assert extract_usernames(export).channels == ["a_b", "c_d"]

@@ -166,6 +166,12 @@ les quatre façons de remplir cette liste.
 C'est la seule méthode qui donne *toute* la liste d'un coup, sans dépendre du
 défilement de la page web.
 
+> **À cocher dans la page « Télécharger tes données » : « Profil et
+> paramètres »** — c'est la catégorie qui contient tes abonnements. Inutile de
+> cocher « Tout sélectionner » (archive plus grosse, préparation plus longue).
+> L'import ne retient que **les créateurs que tu suis** : tes abonnés et ton
+> propre compte sont ignorés, pour ne pas gaspiller les 50 places.
+
 ### Méthode C — à la main
 
 - Menu de l'icône → **« Ouvrir la liste des pseudos »** → un pseudo par ligne
@@ -197,6 +203,7 @@ Colle n'importe quoi (page entière, liste d'adresses, morceau de JSON) dans
 | `Aucun nouveau pseudo à ajouter` | Le fichier ne contient pas de pseudos reconnaissables | Vérifie qu'il s'agit bien de la liste (les noms affichés seuls ne suffisent pas), ou du bon `.json` |
 | `La liste est déjà pleine` | 50 pseudos maximum | Retire des lignes de `channels.txt` |
 | Le glisser-déposer ne fait rien | Windows bloque parfois le dépôt sur un `.bat` | Colle directement dans `channels.txt` (méthode C) |
+| Uniquement des abonnés trouvés | Mauvais fichier / export sans la liste d'abonnements | Recoche « Profil et paramètres » et redemande l'export, ou utilise la méthode A |
 
 > **Conseil de sélection** : garde en priorité les créateurs qui font des
 > LIVE souvent. 50 places suffisent largement ; au-delà, la limite existe
