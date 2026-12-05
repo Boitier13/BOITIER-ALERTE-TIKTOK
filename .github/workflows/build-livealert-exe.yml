@@ -42,7 +42,8 @@ jobs:
       - name: Générer l'icône
         shell: pwsh
         run: |
-          python -c "import sys; sys.path.insert(0, 'live_alert'); from livealert.icon import write_ico; write_ico('build_icon.ico')"
+          python -c "import sys; from pathlib import Path; sys.path.insert(0, 'live_alert'); from livealert.icon import write_ico; raise SystemExit(0 if write_ico(Path('build_icon.ico')) else 1)"
+          if (-not (Test-Path build_icon.ico)) { throw "Icone non generee" }
 
       - name: Construire LiveAlert.exe
         shell: pwsh
