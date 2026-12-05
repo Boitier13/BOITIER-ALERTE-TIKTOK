@@ -454,3 +454,23 @@ def test_diagnostic_text_reports_a_network_failure():
 
     text = Window._format_probe(None, "foo", {"pseudo": "foo", "erreur": "Timeout"})
     assert "ÉCHEC RÉSEAU : Timeout" in text
+
+
+# -- suppression : question lisible même pour une longue sélection --------
+
+
+def test_removal_question_lists_short_selections():
+    from livealert.gui import format_removal_question
+
+    text = format_removal_question(["foo", "bar"])
+    assert "@foo" in text and "@bar" in text
+
+
+def test_removal_question_summarises_a_long_selection():
+    from livealert.gui import format_removal_question
+
+    names = [f"createur{i}" for i in range(54)]
+    text = format_removal_question(names)
+    assert "ces 54 créateurs" in text
+    assert "et 48 autres" in text
+    assert len(text) < 400  # pas de pavé illisible

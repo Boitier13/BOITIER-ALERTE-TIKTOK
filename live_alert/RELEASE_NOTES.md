@@ -1,4 +1,4 @@
-**LiveAlert TikTok 1.4.0 — Windows 64 bits**
+**LiveAlert TikTok 1.4.1 — Windows 64 bits**
 
 Télécharge `LiveAlert.exe` (ou `LiveAlert-Windows.zip` si tu préfères un
 dossier), puis **double-clique** : la fenêtre s'ouvre. Rien à installer, pas
@@ -33,6 +33,15 @@ même »**.
 
 Place `LiveAlert.exe` dans un dossier à toi (par exemple `C:\LiveAlert`) :
 `channels.txt` (ta liste), `config.json` et `livealert.log` sont créés à côté.
+
+**Nouveau 1.4.1**
+
+- `Ctrl+A` sélectionne toute la liste, `Suppr` supprime (confirmation
+  adaptée, même avec 80 noms).
+- **Clic droit** dans la liste : tout sélectionner, supprimer, ouvrir le
+  LIVE, diagnostic, copier les pseudos.
+- **Clic droit** dans un champ pour **coller** (et copier / couper / tout
+  sélectionner). `Ctrl+V` complète.
 
 **Nouveau 1.4.0**
 

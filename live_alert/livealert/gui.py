@@ -70,6 +70,19 @@ def merge_channels(
     return added, duplicates, full
 
 
+def format_removal_question(names: list[str]) -> str:
+    """Question de confirmation, lisible même pour une longue sélection."""
+    count = len(names)
+    if count <= 6:
+        return "Ne plus surveiller : " + ", ".join(f"@{n}" for n in names) + " ?"
+    preview = ", ".join(f"@{n}" for n in names[:6])
+    return (
+        f"Ne plus surveiller ces {count} créateurs ?\n\n"
+        f"{preview}, et {count - 6} autres.\n\n"
+        "Ta liste sera réécrite sans eux (tu pourras les remettre plus tard)."
+    )
+
+
 class Window:
     """Fenêtre principale. Créer l'objet construit l'interface."""
 
@@ -158,6 +171,10 @@ class Window:
         self.tree.configure(yscrollcommand=scroll.set)
         self.tree.bind("<Double-1>", self._open_selected_live)
         self.tree.bind("<Delete>", lambda _event: self._remove_selected())
+        # Windows : ni Ctrl+A ni clic droit ne sont fournis par Tkinter.
+        for sequence in ("<Control-a>", "<Control-A>"):
+            self.tree.bind(sequence, self._select_all_rows)
+        self.tree.bind("<Button-3>", self._tree_menu)
 
         # Zone d'ajout
         bottom = ttk.Frame(root, padding=(10, 4, 10, 10))
@@ -167,6 +184,10 @@ class Window:
         self.entry = ttk.Entry(bottom)
         self.entry.grid(row=0, column=1, sticky="ew", padx=(6, 6))
         self.entry.bind("<Return>", self._on_add_typed)
+        for sequence in ("<Control-a>", "<Control-A>"):
+            self.entry.bind(sequence, lambda _event: self._select_all_in(self.entry))
+        self.entry.bind("<Control-v>", lambda _event: self._paste_into(self.entry))
+        self.entry.bind("<Button-3>", lambda event: self._entry_menu(event, self.entry))
         ttk.Button(bottom, text="Ajouter", command=self._on_add_typed).grid(
             row=0, column=2
         )
@@ -390,6 +411,103 @@ class Window:
             return
         self._add_names(chosen)
 
+    def _select_all_rows(self, _event=None):
+        """Ctrl+A : sélectionne tous les créateurs de la liste."""
+        try:
+            self.tree.selection_set(self.tree.get_children())
+        except Exception as exc:
+            self.log.debug(f"Sélection globale impossible : {exc!r}")
+        return "break"
+
+    def _select_all_in(self, widget):
+        """Ctrl+A dans un champ de saisie."""
+        try:
+            widget.event_generate("<<SelectAll>>")
+        except Exception:
+            pass
+        try:
+            if isinstance(widget, self.tk.Text):
+                widget.tag_add("sel", "1.0", "end-1c")
+            else:
+                widget.selection_range(0, "end")
+                widget.icursor("end")
+        except Exception as exc:
+            self.log.debug(f"Sélection dans le champ impossible : {exc!r}")
+        return "break"
+
+    def _paste_into(self, widget):
+        """Colle le presse-papiers à l'endroit du curseur."""
+        try:
+            widget.event_generate("<<Paste>>")
+        except Exception as exc:
+            self.log.debug(f"Collage impossible : {exc!r}")
+        return "break"
+
+    def _entry_menu(self, event, widget):
+        """Clic droit dans un champ : coller, copier, tout sélectionner."""
+        tk = self.tk
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Coller", command=lambda: self._paste_into(widget))
+        menu.add_command(
+            label="Copier",
+            command=lambda: widget.event_generate("<<Copy>>"),
+        )
+        menu.add_command(
+            label="Couper",
+            command=lambda: widget.event_generate("<<Cut>>"),
+        )
+        menu.add_separator()
+        menu.add_command(
+            label="Tout sélectionner (Ctrl+A)",
+            command=lambda: self._select_all_in(widget),
+        )
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    def _tree_menu(self, event):
+        """Clic droit dans la liste : sélection, suppression, LIVE, diagnostic."""
+        tk = self.tk
+        row = self.tree.identify_row(event.y)
+        if row and row not in self.tree.selection():
+            self.tree.selection_set(row)
+
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(
+            label="Tout sélectionner (Ctrl+A)", command=self._select_all_rows
+        )
+        menu.add_command(
+            label="Supprimer la sélection (Suppr)", command=self._remove_selected
+        )
+        menu.add_separator()
+        menu.add_command(label="Ouvrir le LIVE", command=self._open_selected_live)
+        menu.add_command(label="Diagnostic", command=self._diagnose_selected)
+        menu.add_separator()
+        menu.add_command(label="Copier les pseudos", command=self._copy_selection)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    def _copy_selection(self, _event=None):
+        """Copie les pseudos sélectionnés (pour les coller ailleurs)."""
+        rows = self.tree.selection()
+        if not rows:
+            return
+        names = [self.tree.item(row, "values")[0] for row in rows]
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append("\n".join(names))
+            self.messagebox.showinfo(
+                "Copier",
+                f"{plural(len(names), 'pseudo')} copié(s) dans le presse-papiers.",
+            )
+        except Exception as exc:
+            self.log.warning(f"Copie des pseudos impossible : {exc!r}")
+
     def _choose_names(self, names: list[str], already: list[str]) -> list[str] | None:
         """Demande quels créateurs ajouter. None = annulé.
 
@@ -552,6 +670,9 @@ class Window:
 
         text = tk.Text(top, wrap="word", height=15)
         text.pack(fill="both", expand=True, padx=10, pady=6)
+        text.bind("<Button-3>", lambda event: self._entry_menu(event, text))
+        for sequence in ("<Control-a>", "<Control-A>"):
+            text.bind(sequence, lambda _event: self._select_all_in(text))
         try:
             clip = self.root.clipboard_get()
             if clip:
@@ -599,8 +720,7 @@ class Window:
             return
         names = {self.tree.item(iid, "values")[0].lstrip("@") for iid in selected}
         if not self.messagebox.askokcancel(
-            "Supprimer",
-            f"Ne plus surveiller : {', '.join(sorted('@' + n for n in names))} ?",
+            "Supprimer", format_removal_question(sorted(names))
         ):
             return
         remaining = [user for user in self.monitor.channels if user not in names]
@@ -683,6 +803,9 @@ class Window:
             "Cela prend quelques secondes. Ne ferme pas cette fenêtre.",
         )
         self._diag_text.configure(state="disabled")
+        self._diag_text.bind(
+            "<Button-3>", lambda event: self._entry_menu(event, self._diag_text)
+        )
 
         bar = ttk.Frame(top)
         bar.pack(fill="x", padx=10, pady=(0, 10))

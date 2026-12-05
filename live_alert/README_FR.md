@@ -188,6 +188,13 @@ profil. La liste est enregistrée automatiquement, sans redémarrage.
 > te prévient : supprime des lignes (sélection puis « Supprimer », ou touche
 > `Suppr`) avant d'en ajouter d'autres.
 
+> **Raccourcis pratiques** (ajoutés en 1.4.1) :
+> `Ctrl+A` sélectionne **tous** les créateurs de la liste, `Suppr` les retire
+> (avec confirmation) ; **clic droit** dans la liste ouvre un menu
+> (tout sélectionner, supprimer, ouvrir le LIVE, diagnostic, copier les
+> pseudos) ; **clic droit** dans un champ de saisie permet de **coller**,
+> copier ou couper.
+
 *Pour les cas particuliers (copier une liste ailleurs, script), le fichier
 `channels.txt` reste utilisable : menu de l'icône → « Ouvrir la liste des
 pseudos ». Il est relu tout seul.*
