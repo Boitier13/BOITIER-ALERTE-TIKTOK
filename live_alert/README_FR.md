@@ -111,7 +111,7 @@ Trois façons, au choix :
   ligne, enregistre (`Ctrl+S`), c'est tout. **Inutile de redémarrer** :
   LiveAlert relit le fichier au tour suivant (ou clic droit → « Vérifier
   maintenant » pour ne pas attendre).
-- **Glisser-déposer un fichier** sur `4-Ajouter-depuis-un-fichier.bat`
+- **Glisser-déposer un fichier** sur `5-Ajouter-depuis-un-fichier.bat`
   (page TikTok copiée, export JSON, simple liste).
 - **En vrac dans `channels.txt`** : colle n'importe quel texte, le programme
   ne garde que les pseudos et ignore les doublons.
@@ -133,7 +133,32 @@ https://www.tiktok.com/@un_autre_pseudo
 
 **À savoir d'abord** : LiveAlert ne devine pas qui tu suis et ne « découvre »
 pas de nouveaux créateurs. Il surveille **les noms que tu lui donnes**. Voici
-les quatre façons de remplir cette liste.
+comment récupérer ces noms, **les voir**, puis choisir ceux à garder.
+
+### Étape 0 — voir la liste avant de choisir *(aucune modification)*
+
+Glisse ton fichier (page copiée ou export TikTok) sur
+**`4-Voir-ma-liste.bat`** : il affiche simplement tes pseudos, numérotés,
+sans jamais toucher à ta liste de surveillance.
+
+```
+mes-abonnements.txt (54 Ko) : 128 pseudos trouvés
+
+   1. @createur_a              (déjà surveillé)
+   2. @createur_b
+   3. @createur_c              <<< EN DIRECT
+ 128. @dernier
+```
+
+Tu réponds **O** à la question posée pour savoir **en plus qui est en direct
+en ce moment** : c'est le meilleur indice pour repérer les créateurs qui font
+des LIVE (compter environ 2 secondes par pseudo).
+
+Ensuite, tu choisis :
+- **tout garder** → glisse le fichier sur `5-Ajouter-depuis-un-fichier.bat` ;
+- **garder une sélection** → ouvre `channels.txt` (menu de l'icône) et copie
+  seulement les lignes qui t'intéressent.
+
 
 ### Méthode A — depuis ton profil TikTok sur le PC *(la plus directe)*
 
@@ -145,8 +170,8 @@ les quatre façons de remplir cette liste.
 5. Sur la page, `Ctrl+A` puis `Ctrl+C`.
 6. Colle dans un fichier texte (Bloc-notes → `Ctrl+V` → enregistrer sous
    `mes-abonnements.txt` dans `C:\LiveAlert`).
-7. **Glisse ce fichier sur `4-Ajouter-depuis-un-fichier.bat`** : LiveAlert
-   extrait les pseudos et les ajoute à `channels.txt`.
+7. **Glisse ce fichier sur `4-Voir-ma-liste.bat`** pour l'afficher, puis sur
+   `5-Ajouter-depuis-un-fichier.bat` si tu veux tout garder.
 
 > Tu peux aussi coller directement dans `channels.txt` (menu de l'icône →
 > « Ouvrir la liste des pseudos »). Le programme ignore les noms d'affichage,
@@ -161,7 +186,8 @@ les quatre façons de remplir cette liste.
    (aussi dans tes notifications TikTok).
 4. Télécharge le ZIP, **décompresse-le**, repère le fichier `.json` qui
    contient tes abonnements (souvent `user_data.json`).
-5. **Glisse ce fichier sur `4-Ajouter-depuis-un-fichier.bat`**.
+5. **Glisse ce fichier sur `4-Voir-ma-liste.bat`** pour voir les noms, puis
+   sur `5-Ajouter-depuis-un-fichier.bat` pour les ajouter.
 
 C'est la seule méthode qui donne *toute* la liste d'un coup, sans dépendre du
 défilement de la page web.
@@ -269,7 +295,8 @@ Couleurs de l'icône :
 | `cookies.json` | Facultatif : aide si TikTok demande une connexion | voir § 10 |
 | `.venv\` | Les bibliothèques Python installées | ne pas toucher |
 | `2-Diagnostic.bat` | Test des notifications + vérification unique | à lancer |
-| `4-Ajouter-depuis-un-fichier.bat` | Ajoute des pseudos depuis un fichier (glisser-déposer) | § 4 |
+| `4-Voir-ma-liste.bat` | Affiche les pseudos d'un fichier, **sans rien modifier** | § 4 |
+| `5-Ajouter-depuis-un-fichier.bat` | Ajoute les pseudos d'un fichier (glisser-déposer) | § 4 |
 | *(avancé)* `--probe @pseudo` | Diagnostic détaillé de la réponse TikTok | si problème |
 | `3-Creer-les-raccourcis.vbs` | (Re)crée les raccourcis Bureau / démarrage | au besoin |
 

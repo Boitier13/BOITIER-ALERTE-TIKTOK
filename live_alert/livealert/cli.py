@@ -296,6 +296,108 @@ def command_add(args) -> int:
     return 0
 
 
+def command_show(args) -> int:
+    """Affiche les pseudos d'un fichier, sans rien modifier."""
+    config = load_config()
+    known = {user.lower() for user in load_channels(config.max_channels).channels}
+
+    names: list[str] = []
+    seen: set[str] = set()
+
+    print()
+    print(f"{APP_TITLE} {__version__} — lecture d'un fichier (aucune modification)")
+    print()
+
+    for name in args.show:
+        source = Path(name)
+        if not source.is_file():
+            print(f"Fichier introuvable : {source}")
+            continue
+        try:
+            text = source.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as exc:
+            print(f"Lecture impossible ({source.name}) : {exc}")
+            continue
+
+        listing = extract_usernames(text, max_channels=10_000)
+        count = len(listing.channels)
+        print(
+            f"{source.name} ({_human_size(len(text))}) : "
+            f"{plural(count, 'pseudo')} {agree(count, 'trouvé', 'trouvés')}"
+        )
+        for user in listing.channels:
+            key = user.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            names.append(user)
+
+    if not names:
+        print()
+        print("Aucun pseudo trouvé dans ce fichier.")
+        print("Attendu : la page « Abonnements » copiée depuis le navigateur,")
+        print("l'export de données TikTok (.json), ou une liste de pseudos.")
+        print()
+        return 1
+
+    print()
+    print(f"{plural(len(names), 'pseudo')} au total — rien n'a été ajouté à ta liste.")
+    detector = None
+    if getattr(args, "live", False):
+        seconds = int(len(names) * 1.9)
+        print(
+            f"Vérification de qui est en direct maintenant : "
+            f"environ {max(1, seconds // 60)} min (Ctrl+C pour arrêter)."
+        )
+        detector = _build(config)
+    print()
+    print("-" * 72)
+
+    live_names: list[str] = []
+    try:
+        for index, user in enumerate(names, start=1):
+            notes = []
+            if user.lower() in known:
+                notes.append("(déjà surveillé)")
+            if detector is not None:
+                status = detector.check(user)
+                if status.ok and status.live:
+                    notes.append("<<< EN DIRECT")
+                    live_names.append(user)
+                elif not status.ok:
+                    notes.append("(réponse incertaine)")
+                if index < len(names):
+                    detector.pause_between()
+            print(f"{index:>4}. @{user:<26} {' '.join(notes)}")
+    except KeyboardInterrupt:
+        print()
+        print("Arrêté par toi : la liste ci-dessus reste valable.")
+
+    print("-" * 72)
+    print()
+
+    if detector is not None:
+        if live_names:
+            print(f"{plural(len(live_names), 'créateur')} en direct maintenant :")
+            for user in live_names:
+                print(f"  @{user}   https://www.tiktok.com/@{user}/live")
+            print()
+            print("Ce sont les meilleurs candidats. Pour les surveiller :")
+            print(f"  --add {' '.join('@' + user for user in live_names)}")
+        else:
+            print("Personne de cette liste n'est en direct en ce moment.")
+            print(
+                "(Un créateur peut faire des LIVE sans être en direct là tout de suite.)"
+            )
+
+    print("Aucun fichier n'a été modifié : à toi de choisir.")
+    print("Pour ajouter une sélection : --add @nom1 @nom2")
+    print("ou glisse le fichier sur 5-Ajouter-depuis-un-fichier.bat")
+    print(f"(celui-ci ajoute tout, dans la limite de {config.max_channels} pseudos).")
+    print()
+    return 0
+
+
 def command_import(args) -> int:
     config = load_config()
     path = channels_path()
@@ -513,6 +615,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="ajoute des pseudos à channels.txt",
     )
     parser.add_argument(
+        "--show",
+        nargs="+",
+        metavar="FICHIER",
+        help="affiche les pseudos d'un fichier sans rien modifier",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="avec --show : vérifie qui est en direct en ce moment",
+    )
+    parser.add_argument(
         "--import",
         nargs="+",
         metavar="FICHIER",
@@ -560,6 +673,8 @@ def main(argv=None) -> int:
         return command_add(args)
     if args.files:
         return command_import(args)
+    if args.show:
+        return command_show(args)
     if args.test_notify:
         return command_test_notify(args)
     if args.reset_state:

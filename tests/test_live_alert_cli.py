@@ -194,3 +194,63 @@ def test_import_reads_a_page_copied_from_browser(workspace, capsys):
     )
     assert cli.main(["--import", str(page)]) == 0
     assert "2 pseudos ajoutés" in capsys.readouterr().out
+
+
+def test_show_lists_names_without_touching_the_list(workspace, capsys):
+    source = workspace / "export.json"
+    source.write_text(
+        '{"Following": [{"userName": "fan_uno"}, {"userName": "fan_dos"}]}',
+        encoding="utf-8",
+    )
+    write_channels(workspace, "@deja_la\n")
+    before = (workspace / "channels.txt").read_text(encoding="utf-8")
+    assert cli.main(["--show", str(source)]) == 0
+    output = capsys.readouterr().out
+    assert "2 pseudos trouvés" in output or "2 pseudos au total" in output
+    assert "1. @fan_uno" in output
+    assert "2. @fan_dos" in output
+    assert "rien n'a été ajouté" in output
+    # Le fichier de surveillance n'a pas bougé.
+    assert (workspace / "channels.txt").read_text(encoding="utf-8") == before
+
+
+def test_show_marks_names_already_watched(workspace, capsys):
+    write_channels(workspace, "@fan_uno\n")
+    source = workspace / "liste.txt"
+    source.write_text("@fan_uno\n@fan_dos\n", encoding="utf-8")
+    cli.main(["--show", str(source)])
+    output = capsys.readouterr().out
+    assert "déjà surveillé" in output
+
+
+def test_show_with_live_flag_marks_live_creators(workspace, capsys):
+    source = workspace / "liste.txt"
+    source.write_text("@fan_uno\n@fan_dos\n", encoding="utf-8")
+    StubDetector.statuses = {
+        "fan_dos": LiveStatus(user="fan_dos", live=True, room_id="1")
+    }
+    assert cli.main(["--show", str(source), "--live"]) == 0
+    output = capsys.readouterr().out
+    assert "EN DIRECT" in output
+    assert "meilleurs candidats" in output
+    assert "--add @fan_dos" in output
+
+
+def test_show_deduplicates_across_files(workspace, capsys):
+    first = workspace / "a.txt"
+    first.write_text("@fan_uno\n", encoding="utf-8")
+    second = workspace / "b.txt"
+    second.write_text("@fan_uno\n@fan_dos\n", encoding="utf-8")
+    cli.main(["--show", str(first), str(second)])
+    output = capsys.readouterr().out
+    assert output.count("@fan_uno") == 1
+
+
+def test_show_explains_when_file_has_no_pseudo(workspace, capsys):
+    source = workspace / "vrac.txt"
+    # Une phrase ne contient aucun pseudo (un mot seul, si : c'est un pseudo).
+    source.write_text(
+        "bonjour, ceci n'est pas une liste de pseudos\n", encoding="utf-8"
+    )
+    assert cli.main(["--show", str(source)]) == 1
+    assert "Aucun pseudo trouvé" in capsys.readouterr().out
