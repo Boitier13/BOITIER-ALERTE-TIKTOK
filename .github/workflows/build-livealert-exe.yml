@@ -9,11 +9,14 @@ on:
       - "live_alert/livealert/**"
       - "live_alert/LiveAlert.pyw"
       - "live_alert/LISEZ-MOI.txt"
+      - "live_alert/RELEASE_NOTES.md"
       - "live_alert/requirements.txt"
       - ".github/workflows/build-livealert-exe.yml"
 
 permissions:
   contents: write
+  issues: write
+  pull-requests: write
 
 jobs:
   build:
@@ -30,32 +33,37 @@ jobs:
           architecture: "x64"
 
       - name: Installer les dépendances
+        shell: pwsh
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r live_alert/requirements.txt pyinstaller
           python -m pip install "curl_cffi>=0.7.0"
 
       - name: Générer l'icône
+        shell: pwsh
         run: |
           python -c "import sys; sys.path.insert(0, 'live_alert'); from livealert.icon import write_ico; write_ico('build_icon.ico')"
 
       - name: Construire LiveAlert.exe
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed `
-            --name LiveAlert --icon build_icon.ico --paths live_alert `
-            --hidden-import winotify `
-            --hidden-import pystray._win32 `
-            --hidden-import PIL.Image `
-            --hidden-import PIL.ImageDraw `
-            --collect-all curl_cffi `
-            --collect-data certifi `
-            --log-level INFO `
-            live_alert/LiveAlert.pyw 2>&1 | Tee-Object -FilePath build.log
-          if ($LASTEXITCODE -ne 0) {
-            "=== PyInstaller a echoue (code $LASTEXITCODE) ===" | Out-File build.log -Append
-            exit 1
-          }
+          $pyinstallerArgs = @(
+            '-m', 'PyInstaller',
+            '--noconfirm', '--clean', '--onefile', '--windowed',
+            '--name', 'LiveAlert',
+            '--icon', 'build_icon.ico',
+            '--paths', 'live_alert',
+            '--hidden-import', 'winotify',
+            '--hidden-import', 'pystray._win32',
+            '--hidden-import', 'PIL.Image',
+            '--hidden-import', 'PIL.ImageDraw',
+            '--collect-all', 'curl_cffi',
+            '--collect-data', 'certifi',
+            '--log-level', 'INFO',
+            'live_alert/LiveAlert.pyw'
+          )
+          python @pyinstallerArgs 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller a echoue (code $LASTEXITCODE)" }
 
       - name: Auto-test de l'exécutable
         shell: pwsh
@@ -65,7 +73,9 @@ jobs:
             $process.Kill()
             throw "L'auto-test ne s'est pas terminé (blocage)."
           }
-          Get-Content "dist\selftest.txt" -Encoding utf8 | Write-Host
+          if (Test-Path "dist\selftest.txt") {
+            Get-Content "dist\selftest.txt" -Encoding utf8 | Tee-Object -FilePath selftest-run.log
+          }
           if ($process.ExitCode -ne 0) {
             throw "Auto-test en échec (code $($process.ExitCode))."
           }
@@ -74,8 +84,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item "live_alert\LISEZ-MOI.txt" "dist\LISEZ-MOI.txt" -Force
-          Compress-Archive -Path "dist\LiveAlert.exe", "dist\LISEZ-MOI.txt" `
-            -DestinationPath "dist\LiveAlert-Windows.zip" -Force
+          Compress-Archive -Path "dist\LiveAlert.exe", "dist\LISEZ-MOI.txt" -DestinationPath "dist\LiveAlert-Windows.zip" -Force
           Get-ChildItem dist | Select-Object Name, Length | Format-Table
 
       - uses: actions/upload-artifact@v4
@@ -84,19 +93,6 @@ jobs:
           path: |
             dist/LiveAlert.exe
             dist/LiveAlert-Windows.zip
-            dist/selftest.txt
-
-      - name: Rapporter l'échec (lisible depuis l'extérieur)
-        if: failure()
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $parts = @("Build LiveAlert.exe en echec.")
-          if (Test-Path build.log) { $parts += "``````"; $parts += (Get-Content build.log -Tail 120 -Raw) }
-          if (Test-Path dist\selftest.txt) { $parts += "``````"; $parts += (Get-Content dist\selftest.txt -Raw) }
-          $parts -join "`n" | Out-File -Encoding utf8 failure.md
-          gh pr comment 1 --body-file failure.md
 
       - name: Publier la version
         shell: pwsh
@@ -104,9 +100,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "livealert-v$env:APP_VERSION"
-          gh release view $tag --json tagName *> $null
+          gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --clobber
           } else {
             gh release create $tag "dist\LiveAlert.exe" "dist\LiveAlert-Windows.zip" --title "LiveAlert TikTok $env:APP_VERSION (Windows .exe)" --notes-file live_alert/RELEASE_NOTES.md
           }
+
+      - name: Rapporter l'échec (commentaire de PR lisible)
+        if: failure()
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          $parts = @('Build LiveAlert.exe en echec.')
+          $parts += '```text'
+          if (Test-Path build.log) { $parts += (Get-Content build.log -Tail 150 -Raw) }
+          if (Test-Path dist\selftest.txt) { $parts += (Get-Content dist\selftest.txt -Raw) }
+          $parts += '```'
+          $payload = @{ body = ($parts -join "`n") } | ConvertTo-Json -Depth 4
+          $headers = @{ Authorization = "Bearer $env:TOKEN"; Accept = 'application/vnd.github+json' }
+          Invoke-RestMethod -Uri "https://api.github.com/repos/$env:REPO/issues/1/comments" -Method Post -Headers $headers -Body $payload -ContentType 'application/json'
