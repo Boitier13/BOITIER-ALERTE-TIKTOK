@@ -34,8 +34,12 @@ pas de fichier à copier.
 5. Clique sur **« Tester la notification »** : un toast doit apparaître en
    bas à droite. S'il n'apparaît pas, lis le message affiché (il dit
    pourquoi) et va au § 10.
-6. Coche **« Démarrer avec Windows »** : LiveAlert se lancera tout seul à
-   chaque démarrage, tu n'as plus rien à faire.
+6. En bas de la fenêtre, deux cases à cocher :
+   - **« Démarrer avec Windows »** : LiveAlert se lance tout seul à chaque
+     démarrage ;
+   - **« Me prévenir aussi des LIVE déjà en cours quand je lance LiveAlert »** :
+     laisse cochée si tu veux savoir tout de suite qui est en direct ;
+     décoche-la si tu ne veux être prévenu **que** du *début* des directs.
 
 Les fichiers `channels.txt` (ta liste), `config.json` (réglages) et
 `livealert.log` (journal) sont créés **à côté du `.exe`**. Ne les supprime
@@ -394,7 +398,7 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 | `use_tikrec_fallback` | Utilise le service gratuit tikrec.com **seulement** si la lecture directe échoue | `true` ; `false` = 100 % sans tiers |
 | `open_live_on_click` | Clic sur la notification = ouvre le LIVE | `true` |
 | `notification_sound` | Son Windows avec la notification | `true` |
-| `notify_on_start_if_live` | Prévient au démarrage si quelqu'un est **déjà** en direct | `true` — à laisser, sinon un LIVE en cours au lancement reste muet |
+| `notify_on_start_if_live` | Prévient au démarrage si quelqu'un est **déjà** en direct | `true` — case à cocher dans la fenêtre |
 | `alert_cooldown_hours` | Délai avant de re-signaler le même LIVE après un redémarrage | 6 |
 | `request_delay_seconds` / `..._jitter_seconds` | Pause (aléatoire) entre deux pseudos | laisse tel quel : c'est ce qui évite le blocage |
 | `waf_max_backoff_seconds` | Attente maximum si TikTok bloque | 1800 (30 min) |
@@ -468,6 +472,10 @@ Voir le point **2** ci-dessus. Depuis la version 1.1 :
   immédiatement ;
 - un même LIVE n'est **pas** re-signalé avant 6 h (réglable avec
   `alert_cooldown_hours`).
+
+Si tu ne veux **que** les débuts de LIVE (aucune alerte pour ce qui tournait
+déjà) : décoche « Me prévenir aussi des LIVE déjà en cours quand je lance
+LiveAlert », en bas de la fenêtre. Le réglage s'applique au lancement suivant.
 
 La commande `--check` (et `2-Diagnostic.bat`) **n'envoie aucune
 notification** : c'est un test en console, il affiche seulement le résultat.

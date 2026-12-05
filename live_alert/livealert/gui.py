@@ -26,6 +26,7 @@ from livealert.settings import (
     log_path,
     plural,
     save_channel_names,
+    save_config,
 )
 
 REFRESH_MS = 900
@@ -185,14 +186,6 @@ class Window:
         ttk.Button(
             buttons, text="Ouvrir le LIVE", command=self._open_selected_live
         ).pack(side="left", padx=6)
-        if sys.platform.startswith("win"):
-            self.autostart_var = tk.BooleanVar(value=autostart.is_enabled())
-            ttk.Checkbutton(
-                buttons,
-                text="Démarrer avec Windows",
-                variable=self.autostart_var,
-                command=self._toggle_autostart,
-            ).pack(side="left", padx=(14, 0))
         ttk.Button(buttons, text="Quitter", command=self._quit).pack(side="right")
         ttk.Button(buttons, text="Journal", command=self._open_log).pack(
             side="right", padx=6
@@ -200,6 +193,27 @@ class Window:
         ttk.Button(buttons, text="Réglages", command=self._open_config).pack(
             side="right"
         )
+
+        # Options (appliquées la prochaine fois que LiveAlert démarre)
+        options = ttk.Frame(bottom)
+        options.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+        self.start_alert_var = tk.BooleanVar(
+            value=bool(self.config.notify_on_start_if_live)
+        )
+        ttk.Checkbutton(
+            options,
+            text="Me prévenir aussi des LIVE déjà en cours quand je lance LiveAlert",
+            variable=self.start_alert_var,
+            command=self._toggle_start_alerts,
+        ).pack(side="left")
+        if sys.platform.startswith("win"):
+            self.autostart_var = tk.BooleanVar(value=autostart.is_enabled())
+            ttk.Checkbutton(
+                options,
+                text="Démarrer avec Windows",
+                variable=self.autostart_var,
+                command=self._toggle_autostart,
+            ).pack(side="left", padx=(18, 0))
 
         bottom.columnconfigure(1, weight=1)
 
@@ -442,6 +456,24 @@ class Window:
         save_channel_names(remaining)
         self.monitor.reload_channels(force=True)
         self._queue.put("refresh")
+
+    def _toggle_start_alerts(self) -> None:
+        """Enregistre le choix : prévenir (ou non) des LIVE déjà en cours."""
+        wanted = bool(self.start_alert_var.get())
+        self.config.notify_on_start_if_live = wanted
+        try:
+            save_config(self.config)
+        except OSError as exc:
+            self.log.warning(f"Réglage non enregistré : {exc!r}")
+            self.start_alert_var.set(not wanted)
+            self.messagebox.showwarning(
+                "Réglage non enregistré",
+                f"Impossible d'écrire config.json : {exc}",
+            )
+            return
+        self.log.info(
+            f"LIVE déjà en cours au lancement : {'signalé' if wanted else 'ignoré'}."
+        )
 
     def _toggle_autostart(self) -> None:
         wanted = bool(self.autostart_var.get())

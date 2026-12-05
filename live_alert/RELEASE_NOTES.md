@@ -13,6 +13,14 @@ besoin de Python.
    concentration » → Désactivée, et notifications activées.
 4. Coche **« Démarrer avec Windows »** pour un lancement automatique.
 
+**Nouveau — deux cases en bas de la fenêtre :**
+
+- « Démarrer avec Windows » : lancement automatique.
+- « Me prévenir aussi des LIVE déjà en cours quand je lance LiveAlert » :
+  décochée, tu n'es prévenu **que** quand un créateur *commence* un direct.
+  Cochée (par défaut), un direct déjà en cours au lancement est signalé une
+  fois, pour que tu saches que ça fonctionne.
+
 Windows peut afficher « Windows a protégé votre PC » (programme non signé) :
 clique sur **« Informations complémentaires »** puis **« Exécuter quand
 même »**.

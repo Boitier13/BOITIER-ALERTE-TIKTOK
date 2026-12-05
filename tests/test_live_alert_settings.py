@@ -170,3 +170,23 @@ def test_extract_usernames_never_mixes_followers_with_following():
 def test_extract_usernames_from_nested_following_lists():
     export = '{"data": {"followingList": [{"uniqueId": "a_b"}, {"uniqueId": "c_d"}]}}'
     assert extract_usernames(export).channels == ["a_b", "c_d"]
+
+
+def test_notify_on_start_setting_survives_a_save(tmp_path):
+    """La case « LIVE déjà en cours » doit être relue au démarrage suivant."""
+    from livealert.settings import save_config
+
+    path = tmp_path / "config.json"
+    save_config(Config(notify_on_start_if_live=False), path)
+    assert load_config(path).notify_on_start_if_live is False
+
+    save_config(Config(notify_on_start_if_live=True), path)
+    assert load_config(path).notify_on_start_if_live is True
+
+
+def test_alert_cooldown_is_coerced_to_int(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"alert_cooldown_hours": "3"}', encoding="utf-8")
+    config = load_config(path)
+    assert config.alert_cooldown_hours == 3
+    assert isinstance(config.alert_cooldown_hours, int)

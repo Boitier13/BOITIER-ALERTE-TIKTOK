@@ -5,4 +5,4 @@ ffmpeg, pas d'enregistrement). Il lit une liste de pseudos, vérifie
 régulièrement qui est en direct et affiche une notification Windows.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
