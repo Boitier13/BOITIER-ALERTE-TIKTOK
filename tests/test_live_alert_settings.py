@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "live_alert"))
 
 from livealert.settings import (  # noqa: E402
     Config,
+    extract_usernames,
     load_config,
     normalize_channels,
 )
@@ -101,3 +102,39 @@ def test_load_config_survives_broken_json(tmp_path):
     config = load_config(path)
     assert isinstance(config, Config)
     assert config.max_channels == 50
+
+
+def test_extract_usernames_from_tiktok_json_export():
+    export = """
+    {
+      "Your Activity": {
+        "Following": [
+          {"userName": "fan_uno", "date": "2024-01-01"},
+          {"userName": "Fan.Dos", "date": "2024-02-02"}
+        ]
+      }
+    }
+    """
+    listing = extract_usernames(export)
+    assert listing.channels == ["fan_uno", "Fan.Dos"]
+
+
+def test_extract_usernames_from_json_with_unique_id():
+    export = '{"data": [{"uniqueId": "charlidamelio"}, {"uniqueId": "tiktok"}]}'
+    assert extract_usernames(export).channels == ["charlidamelio", "tiktok"]
+
+
+def test_extract_usernames_ignores_display_names_in_json():
+    export = '{"userName": "vrai_pseudo", "nickName": "Mon Beau Nom Affiché"}'
+    # Le nom affiché (avec un espace) ne doit jamais devenir un pseudo.
+    assert extract_usernames(export).channels == ["vrai_pseudo"]
+
+
+def test_extract_usernames_falls_back_to_text_when_json_is_broken():
+    broken = '{"userName": "abc"'
+    assert extract_usernames(broken).channels == []
+
+
+def test_extract_usernames_reads_plain_copied_page():
+    page = "https://www.tiktok.com/@fan_uno\nFan Uno\n@fan_dos\n"
+    assert extract_usernames(page).channels == ["fan_uno", "fan_dos"]

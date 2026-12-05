@@ -133,3 +133,64 @@ def test_reset_state(workspace, capsys):
     (workspace / "state.json").write_text("{}", encoding="utf-8")
     assert cli.main(["--reset-state"]) == 0
     assert not (workspace / "state.json").exists()
+
+
+def test_import_from_json_export(workspace, capsys):
+    export = workspace / "export_tiktok.json"
+    export.write_text(
+        '{"Following": [{"userName": "fan_uno"}, {"userName": "fan_dos"}]}',
+        encoding="utf-8",
+    )
+    assert cli.main(["--import", str(export)]) == 0
+    output = capsys.readouterr().out
+    assert "2 pseudos ajoutés" in output
+    assert "Total : 2/50" in output
+    content = (workspace / "channels.txt").read_text(encoding="utf-8")
+    assert "@fan_uno" in content and "@fan_dos" in content
+
+
+def test_import_skips_already_known_pseudos(workspace, capsys):
+    write_channels(workspace, "@fan_uno\n")
+    source = workspace / "liste.txt"
+    source.write_text("@fan_uno\n@fan_dos\n", encoding="utf-8")
+    cli.main(["--import", str(source)])
+    output = capsys.readouterr().out
+    assert "1 pseudo ajouté" in output
+    assert "Total : 2/50" in output
+
+
+def test_import_respects_max_channels(workspace, capsys):
+    (workspace / "config.json").write_text('{"max_channels": 2}', encoding="utf-8")
+    source = workspace / "gros.txt"
+    source.write_text("\n".join(f"@p{i}" for i in range(10)), encoding="utf-8")
+    cli.main(["--import", str(source)])
+    output = capsys.readouterr().out
+    assert "2 pseudos ajoutés sur 10 reconnus" in output
+    assert "Limite atteinte" in output
+
+
+def test_import_explains_when_nothing_found(workspace, capsys):
+    source = workspace / "vrac.txt"
+    source.write_text(
+        "bonjour, ceci n'est pas une liste de pseudos\n", encoding="utf-8"
+    )
+    assert cli.main(["--import", str(source)]) == 1
+    output = capsys.readouterr().out
+    assert "Aucun nouveau pseudo" in output
+    assert "export de données TikTok" in output
+
+
+def test_import_missing_file_is_harmless(workspace, capsys):
+    assert cli.main(["--import", str(workspace / "absent.txt")]) == 1
+    assert "Fichier introuvable" in capsys.readouterr().out
+
+
+def test_import_reads_a_page_copied_from_browser(workspace, capsys):
+    page = workspace / "page.html"
+    page.write_text(
+        '<a href="https://www.tiktok.com/@fan_uno">Fan Uno</a>'
+        '<a href="https://www.tiktok.com/@fan_dos">Fan Dos</a>',
+        encoding="utf-8",
+    )
+    assert cli.main(["--import", str(page)]) == 0
+    assert "2 pseudos ajoutés" in capsys.readouterr().out

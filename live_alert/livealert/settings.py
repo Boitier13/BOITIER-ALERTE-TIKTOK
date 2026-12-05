@@ -78,6 +78,11 @@ def plural(count: int, singular: str, plural_form: str | None = None) -> str:
     return f"{count} {word}"
 
 
+def agree(count: int, singular: str, plural_form: str) -> str:
+    """« 1 reconnu » / « 3 reconnus »."""
+    return singular if count <= 1 else plural_form
+
+
 def app_dir() -> Path:
     """Dossier de l'application (à côté de LiveAlert.pyw)."""
     if getattr(sys, "frozen", False):  # exécutable PyInstaller
@@ -265,6 +270,71 @@ def load_channels(max_channels: int = 50, path: Path | None = None) -> ChannelLi
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return ChannelList()
+    return normalize_channels(text, max_channels)
+
+
+# Clés que TikTok utilise (export de données, API) pour le pseudo.
+_HANDLE_KEYS = {
+    "username",
+    "user_name",
+    "usernames",
+    "uniqueid",
+    "unique_id",
+    "uniqueidstr",
+    "handle",
+}
+
+
+def _collect_handles(node, found: list, depth: int = 0) -> None:
+    """Parcourt un JSON et récupère les valeurs des clés de type pseudo."""
+    if depth > 25:
+        return
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(value, str) and str(key).lower() in _HANDLE_KEYS:
+                found.append(value)
+            else:
+                _collect_handles(value, found, depth + 1)
+    elif isinstance(node, list):
+        for value in node:
+            _collect_handles(value, found, depth + 1)
+
+
+def _listing_from_names(names, max_channels: int) -> ChannelList:
+    listing = ChannelList()
+    seen: set[str] = set()
+    for name in names:
+        clean = str(name).strip().lstrip("@").strip()
+        if not _BARE_RE.match(clean):
+            continue
+        key = clean.lower()
+        if key in seen:
+            continue
+        if len(listing.channels) >= max_channels:
+            listing.truncated += 1
+            continue
+        seen.add(key)
+        listing.channels.append(clean)
+    return listing
+
+
+def extract_usernames(text: str, max_channels: int = 50) -> ChannelList:
+    """Extrait des pseudos d'un texte libre **ou** d'un export JSON de TikTok.
+
+    Utilisé par ``--import`` : on peut lui donner la page des abonnements
+    copiée depuis le navigateur, un fichier texte, ou le JSON de l'export
+    de données TikTok.
+    """
+    stripped = text.lstrip()
+    if stripped[:1] in ("{", "["):
+        try:
+            data = json.loads(stripped)
+        except ValueError:
+            data = None
+        if data is not None:
+            handles: list = []
+            _collect_handles(data, handles)
+            return _listing_from_names(handles, max_channels)
     return normalize_channels(text, max_channels)
 
 

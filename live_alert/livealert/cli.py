@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import socket
 import sys
+import time
 from pathlib import Path
 
 from livealert import __version__
@@ -16,8 +17,10 @@ from livealert.notifier import Notifier
 from livealert.settings import (
     APP_TITLE,
     CHANNELS_TEMPLATE,
+    agree,
     channels_path,
     config_path,
+    extract_usernames,
     load_channels,
     load_config,
     log_path,
@@ -174,7 +177,7 @@ def command_check(args) -> int:
     print("-" * 72)
     print(
         f"Résultat : {live} en direct, {len(users) - live - errors} hors ligne, "
-        f"{errors} erreur(s)"
+        f"{plural(errors, 'erreur')}"
     )
     print()
 
@@ -247,7 +250,9 @@ def command_list(args) -> int:
             f"{config.max_channels}."
         )
     if listing.ignored:
-        print(f"\n{len(listing.ignored)} ligne(s) non comprise(s) :")
+        count = len(listing.ignored)
+        verb = agree(count, "comprise", "comprises")
+        print(f"\n{plural(count, 'ligne')} non {verb} :")
         for line in listing.ignored[:10]:
             print(f"  {line[:70]}")
     print()
@@ -282,10 +287,102 @@ def command_add(args) -> int:
         handle.write("\n" + "\n".join(f"@{user}" for user in added) + "\n")
 
     names = ", ".join("@" + user for user in added)
-    print(f"{plural(len(added), 'pseudo')} ajouté(s) : {names}")
+    print(
+        f"{plural(len(added), 'pseudo')} "
+        f"{agree(len(added), 'ajouté', 'ajoutés')} : {names}"
+    )
     total = len(existing) + len(added)
     print(f"Total : {total}/{config.max_channels}")
     return 0
+
+
+def command_import(args) -> int:
+    config = load_config()
+    path = channels_path()
+    if not path.exists():
+        path.write_text(CHANNELS_TEMPLATE, encoding="utf-8")
+
+    existing = load_channels(config.max_channels, path).channels
+    known = {user.lower() for user in existing}
+
+    added: list[str] = []
+    recognized = 0
+    unreadable = 0
+    full = False
+
+    for name in getattr(args, "files", None) or []:
+        source = Path(name)
+        if not source.is_file():
+            print(f"Fichier introuvable : {source}")
+            continue
+        try:
+            text = source.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError as exc:
+            print(f"Lecture impossible ({source.name}) : {exc}")
+            continue
+
+        listing = extract_usernames(text, max_channels=10_000)
+        recognized += len(listing.channels)
+        unreadable += len(listing.ignored)
+        found_count = len(listing.channels)
+        print(
+            f"{source.name} ({_human_size(len(text))}) : "
+            f"{plural(found_count, 'pseudo')} "
+            f"{agree(found_count, 'reconnu', 'reconnus')}"
+        )
+
+        for user in listing.channels:
+            key = user.lower()
+            if key in known:
+                continue
+            if len(existing) + len(added) >= config.max_channels:
+                full = True
+                continue
+            known.add(key)
+            added.append(user)
+
+    print()
+    if not added:
+        if full:
+            print(f"La liste est déjà pleine ({config.max_channels} maximum).")
+        else:
+            print("Aucun nouveau pseudo à ajouter.")
+            if recognized == 0:
+                print("Le fichier ne contient sans doute pas de pseudos :")
+                print("- page copiée depuis le navigateur (Ctrl+A puis Ctrl+C), ou")
+                print("- export de données TikTok (.json), ou")
+                print("- simple liste d'un pseudo par ligne.")
+        return 1
+
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(
+            f"\n# --- ajoutés le {time.strftime('%d/%m/%Y')} depuis un fichier ---\n"
+        )
+        handle.write("\n".join(f"@{user}" for user in added) + "\n")
+
+    print(
+        f"{plural(len(added), 'pseudo')} "
+        f"{agree(len(added), 'ajouté', 'ajoutés')} sur {recognized} "
+        f"{agree(recognized, 'reconnu', 'reconnus')}."
+    )
+    total = len(existing) + len(added)
+    print(f"Total : {total}/{config.max_channels}")
+    if full:
+        print(
+            f"Limite atteinte : seuls les {config.max_channels} premiers "
+            "pseudos sont gardés."
+        )
+    if unreadable:
+        print(f"({unreadable} ligne(s) du fichier ne ressemblaient pas à un pseudo.)")
+    return 0
+
+
+def _human_size(size: int) -> str:
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} Mo"
+    if size >= 1024:
+        return f"{size / 1024:.0f} Ko"
+    return f"{size} octets"
 
 
 def command_test_notify(args) -> int:
@@ -416,6 +513,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="ajoute des pseudos à channels.txt",
     )
     parser.add_argument(
+        "--import",
+        nargs="+",
+        metavar="FICHIER",
+        dest="files",
+        help=(
+            "ajoute les pseudos trouvés dans un ou plusieurs fichiers\n"
+            "(page copiée, export JSON de TikTok, liste en texte)"
+        ),
+    )
+    parser.add_argument(
         "--test-notify", action="store_true", help="envoie une notification de test"
     )
     parser.add_argument(
@@ -451,6 +558,8 @@ def main(argv=None) -> int:
         return command_probe(args)
     if args.users:
         return command_add(args)
+    if args.files:
+        return command_import(args)
     if args.test_notify:
         return command_test_notify(args)
     if args.reset_state:

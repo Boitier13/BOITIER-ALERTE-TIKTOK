@@ -16,7 +16,7 @@ d'autre : **aucun enregistrement**, aucune vidéo téléchargée.
 | Surveille en continu jusqu'à **50 pseudos** choisis par toi | N'enregistre pas les LIVE |
 | Notification Windows + son quand un créateur passe en direct | Ne demande aucune clé, aucun abonnement |
 | Clic sur la notification = le LIVE s'ouvre dans le navigateur | Ne se connecte pas à ton compte (sauf si tu ajoutes tes cookies) |
-| Tourne en arrière-plan, icône dans les icônes cachées | Ne consomme quasiment rien (voir § 10) |
+| Tourne en arrière-plan, icône dans les icônes cachées | Ne consomme quasiment rien (voir § 11) |
 | Relit `channels.txt` tout seul : pas besoin de redémarrer | Ne marche pas si l'ordinateur est éteint (évidemment) |
 
 **Délai normal de détection : moins de 3 minutes.** Un LIVE qui commence et
@@ -105,8 +105,18 @@ notification » → active **LiveAlert TikTok**.
 
 ### Étape 5 — Ajouter tes pseudos
 
-**Méthode A (la plus simple)** : clic droit sur l'icône → **« Ouvrir la
-liste des pseudos »**, puis écris un pseudo par ligne :
+Trois façons, au choix :
+
+- **Menu de l'icône → « Ouvrir la liste des pseudos »** : écris un pseudo par
+  ligne, enregistre (`Ctrl+S`), c'est tout. **Inutile de redémarrer** :
+  LiveAlert relit le fichier au tour suivant (ou clic droit → « Vérifier
+  maintenant » pour ne pas attendre).
+- **Glisser-déposer un fichier** sur `4-Ajouter-depuis-un-fichier.bat`
+  (page TikTok copiée, export JSON, simple liste).
+- **En vrac dans `channels.txt`** : colle n'importe quel texte, le programme
+  ne garde que les pseudos et ignore les doublons.
+
+Les trois écritures fonctionnent dans `channels.txt` :
 
 ```
 charlidamelio
@@ -114,28 +124,85 @@ charlidamelio
 https://www.tiktok.com/@un_autre_pseudo
 ```
 
-Les trois écritures fonctionnent. Enregistre (Ctrl+S) et referme.
-**Inutile de redémarrer** : LiveAlert relit le fichier au tour suivant.
-Pour ne pas attendre : clic droit sur l'icône → **« Vérifier maintenant »**.
-
-**Méthode B** : `2-Diagnostic.bat` puis `--add` (voir § 6), ou en ligne de
-commande :
-
-```
-C:\LiveAlert\.venv\Scripts\python.exe C:\LiveAlert\LiveAlert.pyw --add @pseudo1 @pseudo2
-```
-
-**Méthode C — depuis TikTok** : ouvre ta page d'abonnements sur
-tiktok.com, sélectionne la liste, copie, colle-la dans `channels.txt`.
-LiveAlert nettoie tout seul : il ne garde que les pseudos, ignore les
-doublons, les lignes vides et les commentaires (`#`).
-
 > **Maximum 50 pseudos.** Au-delà, les suivants sont ignorés (le journal
-> l'indique).
+> l'indique). **Où trouver la liste de tes créateurs : voir § 4.**
 
 ---
 
-## 4. Vérifier que tout marche vraiment
+## 4. Comment retrouver tes pseudos (la liste des créateurs)
+
+**À savoir d'abord** : LiveAlert ne devine pas qui tu suis et ne « découvre »
+pas de nouveaux créateurs. Il surveille **les noms que tu lui donnes**. Voici
+les quatre façons de remplir cette liste.
+
+### Méthode A — depuis ton profil TikTok sur le PC *(la plus directe)*
+
+1. Va sur **https://www.tiktok.com** et connecte-toi (bouton « Se connecter »).
+2. Ouvre ton profil : `https://www.tiktok.com/@ton_pseudo`
+3. Clique sur **« Abonnements »** (ou « Following »).
+4. **Fais défiler jusqu'en bas** : la liste se charge au fur et à mesure.
+   Si elle est longue, descends par étapes et fais plusieurs copies.
+5. Sur la page, `Ctrl+A` puis `Ctrl+C`.
+6. Colle dans un fichier texte (Bloc-notes → `Ctrl+V` → enregistrer sous
+   `mes-abonnements.txt` dans `C:\LiveAlert`).
+7. **Glisse ce fichier sur `4-Ajouter-depuis-un-fichier.bat`** : LiveAlert
+   extrait les pseudos et les ajoute à `channels.txt`.
+
+> Tu peux aussi coller directement dans `channels.txt` (menu de l'icône →
+> « Ouvrir la liste des pseudos »). Le programme ignore les noms d'affichage,
+> la mise en page et les doublons.
+
+### Méthode B — l'export de données TikTok *(le plus complet, une seule fois)*
+
+1. Sur tiktok.com : **Profil → Paramètres → Confidentialité → « Télécharger
+   tes données »** (libellé variable : « Vos données » → « Télécharger »).
+2. Choisis le format **JSON**, coche « tout l'historique » si proposé, valide.
+3. TikTok prépare l'archive : de quelques minutes à 48 h. Tu reçois un lien
+   (aussi dans tes notifications TikTok).
+4. Télécharge le ZIP, **décompresse-le**, repère le fichier `.json` qui
+   contient tes abonnements (souvent `user_data.json`).
+5. **Glisse ce fichier sur `4-Ajouter-depuis-un-fichier.bat`**.
+
+C'est la seule méthode qui donne *toute* la liste d'un coup, sans dépendre du
+défilement de la page web.
+
+### Méthode C — à la main
+
+- Menu de l'icône → **« Ouvrir la liste des pseudos »** → un pseudo par ligne
+  (`@nom`, `nom` ou l'adresse complète) → enregistrer.
+- Ou en une commande :
+  `".venv\Scripts\python.exe" LiveAlert.pyw --add @pseudo1 @pseudo2`
+
+### Méthode D — en vrac dans le fichier
+
+Colle n'importe quoi (page entière, liste d'adresses, morceau de JSON) dans
+`channels.txt` : seuls les pseudos sont conservés. La commande
+`--list` montre ce qui a été compris et ce qui a été ignoré.
+
+### « Qui est en live maintenant ? »
+
+- **Pendant la surveillance** : menu de l'icône → **« En direct »** liste les
+  créateurs actuellement en LIVE parmi tes pseudos.
+- **Tout de suite, une fois** : `2-Diagnostic.bat` affiche la liste complète
+  avec `EN DIRECT` / `hors ligne`.
+- **Pour découvrir de nouveaux créateurs** (hors de ta liste) : c'est
+  l'onglet **https://www.tiktok.com/live** de TikTok. LiveAlert n'a pas
+  vocation à les chercher : ajoute leurs pseudos à `channels.txt` et il les
+  surveillera.
+
+### Si l'ajout ne donne rien
+
+| Message | Cause | Solution |
+|---|---|---|
+| `Aucun nouveau pseudo à ajouter` | Le fichier ne contient pas de pseudos reconnaissables | Vérifie qu'il s'agit bien de la liste (les noms affichés seuls ne suffisent pas), ou du bon `.json` |
+| `La liste est déjà pleine` | 50 pseudos maximum | Retire des lignes de `channels.txt` |
+| Le glisser-déposer ne fait rien | Windows bloque parfois le dépôt sur un `.bat` | Colle directement dans `channels.txt` (méthode C) |
+
+> **Conseil de sélection** : garde en priorité les créateurs qui font des
+> LIVE souvent. 50 places suffisent largement ; au-delà, la limite existe
+> pour que TikTok ne bloque pas ton adresse IP.
+
+## 5. Vérifier que tout marche vraiment
 
 Double-clique sur **`2-Diagnostic.bat`**. Il fait trois choses :
 
@@ -158,7 +225,7 @@ notification.
 
 ---
 
-## 5. Utiliser l'icône au quotidien
+## 6. Utiliser l'icône au quotidien
 
 Clic droit sur l'icône (ou clic gauche : « Vérifier maintenant ») :
 
@@ -169,7 +236,7 @@ Clic droit sur l'icône (ou clic gauche : « Vérifier maintenant ») :
 | **Vérifier maintenant** | Force un contrôle immédiat |
 | **Ouvrir la liste des pseudos** | Ouvre `channels.txt` dans le Bloc-notes |
 | **Ouvrir le journal** | Ouvre `livealert.log` (historique technique) |
-| **Ouvrir les réglages** | Ouvre `config.json` (voir § 7) |
+| **Ouvrir les réglages** | Ouvre `config.json` (voir § 8) |
 | **Tester une notification** | Envoie un toast de démonstration |
 | **Mettre en pause** | Suspend la surveillance (icône grise) |
 | **Quitter** | Ferme LiveAlert |
@@ -184,7 +251,7 @@ Couleurs de l'icône :
 
 ---
 
-## 6. Les fichiers du dossier
+## 7. Les fichiers du dossier
 
 | Fichier | Rôle | À modifier ? |
 |---|---|---|
@@ -192,15 +259,16 @@ Couleurs de l'icône :
 | `config.json` | Réglages (rythme, son, etc.) | si besoin |
 | `livealert.log` | Journal : ce qui a été vérifié, alertes, erreurs | non (lecture) |
 | `state.json` | Mémoire des LIVE déjà signalés (évite les doublons) | non |
-| `cookies.json` | Facultatif : aide si TikTok demande une connexion | voir § 9 |
+| `cookies.json` | Facultatif : aide si TikTok demande une connexion | voir § 10 |
 | `.venv\` | Les bibliothèques Python installées | ne pas toucher |
 | `2-Diagnostic.bat` | Test des notifications + vérification unique | à lancer |
+| `4-Ajouter-depuis-un-fichier.bat` | Ajoute des pseudos depuis un fichier (glisser-déposer) | § 4 |
 | *(avancé)* `--probe @pseudo` | Diagnostic détaillé de la réponse TikTok | si problème |
 | `3-Creer-les-raccourcis.vbs` | (Re)crée les raccourcis Bureau / démarrage | au besoin |
 
 ---
 
-## 7. Réglages (`config.json`)
+## 8. Réglages (`config.json`)
 
 Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 **quitte et relance** LiveAlert (icône → Quitter, puis raccourci du Bureau).
@@ -238,7 +306,7 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 
 ---
 
-## 8. Démarrage automatique, pause, arrêt
+## 9. Démarrage automatique, pause, arrêt
 
 - **Démarrage avec Windows** : déjà fait si tu as répondu **O** à
   l'installateur. Sinon double-clique sur `3-Creer-les-raccourcis.vbs`
@@ -252,7 +320,7 @@ Ouvre-le avec le menu « Ouvrir les réglages », modifie, enregistre, puis
 
 ---
 
-## 9. Dépannage
+## 10. Dépannage
 
 ### La notification ne s'affiche pas
 
@@ -333,7 +401,7 @@ Supprime le dossier **`.venv`** dans `C:\LiveAlert`, puis relance
 
 ---
 
-## 10. Poids réel sur ton OptiPlex 780
+## 11. Poids réel sur ton OptiPlex 780
 
 | Moment | Mémoire | Processeur |
 |---|---|---|
@@ -347,7 +415,7 @@ seconde pour ne pas saturer la connexion.
 
 ---
 
-## 11. Comment ça marche (version courte)
+## 12. Comment ça marche (version courte)
 
 1. Toutes les 3 minutes, pour chaque pseudo :
    **une seule requête** vers `https://www.tiktok.com/@pseudo/live`.
@@ -370,7 +438,7 @@ Le code se lit dans `livealert/` : `detector.py` (détection), `monitor.py`
 
 ---
 
-## 12. Désinstallation complète
+## 13. Désinstallation complète
 
 1. Icône → **Quitter**.
 2. Supprime le raccourci « LiveAlert TikTok » du Bureau et du dossier
@@ -382,7 +450,7 @@ Windows, pas de tâche planifiée).
 
 ---
 
-## 13. Si un jour ça ne détecte plus rien
+## 14. Si un jour ça ne détecte plus rien
 
 TikTok change régulièrement ses pages. Une commande de diagnostic détaillé
 existe : dans une fenêtre `cmd` :
