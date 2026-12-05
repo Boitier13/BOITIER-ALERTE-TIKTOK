@@ -142,18 +142,53 @@ def test_max_channels_is_respected(tmp_path):
     assert monitor.truncated == 2
 
 
-def test_blocked_status_stops_cycle_and_sets_backoff(tmp_path):
-    script = [
-        LiveStatus(user="foo", live=False, error="waf", kind="bloque"),
-        live("bar"),
-    ]
-    monitor, detector, _, _ = make_monitor(tmp_path, script, channels=("foo", "bar"))
+def blocked(user="foo"):
+    return LiveStatus(user=user, live=False, error="waf", kind="bloque")
+
+
+def test_one_block_does_not_stop_the_cycle(tmp_path):
+    """Un blocage de TikTok ne doit plus laisser les autres pseudos sans contrôle."""
+    monitor, detector, alerts, _ = make_monitor(
+        tmp_path, [blocked("foo"), live("bar")], channels=("foo", "bar")
+    )
     summary = monitor.check_all_once()
 
     assert summary.blocked is True
-    assert summary.checked == 1
-    assert detector.checked == ["foo"]
-    assert monitor.backoff_until > 0
+    assert summary.checked == 2
+    assert detector.checked == ["foo", "bar"]
+    # le pseudo suivant est passé après une pause, et il a bien été notifié
+    assert monitor.states["bar"].live is True
+    assert [s.user for s in alerts] == ["bar"]
+
+
+def test_the_cycle_stops_after_four_blocks_in_a_row(tmp_path):
+    from livealert.monitor import MAX_BLOCKS_PER_CYCLE
+
+    channels = tuple(f"u{i}" for i in range(8))
+    monitor, detector, _, _ = make_monitor(
+        tmp_path, [blocked(f"u{i}") for i in range(8)], channels=channels
+    )
+    summary = monitor.check_all_once()
+
+    assert summary.checked == MAX_BLOCKS_PER_CYCLE
+    assert detector.checked == list(channels[:MAX_BLOCKS_PER_CYCLE])
+
+
+def test_next_cycle_starts_with_the_names_never_checked(tmp_path):
+    channels = ("u0", "u1", "u2", "u3", "u4")
+    script = [blocked(f"u{i}") for i in range(4)]
+    monitor, detector, _, _ = make_monitor(tmp_path, script, channels=channels)
+    monitor.check_all_once()
+    assert detector.checked == ["u0", "u1", "u2", "u3"]
+
+    # Tour suivant : on reprend juste après, donc u4 d'abord.
+    monitor.detector.script = [
+        LiveStatus(user=user, live=False) for user in ("u4", "u0", "u1", "u2", "u3")
+    ]
+    detector.checked.clear()
+    monitor.check_all_once()
+    assert detector.checked[0] == "u4"
+    assert sorted(detector.checked) == sorted(channels)
 
 
 def test_summary_counts_live_and_errors(tmp_path):

@@ -22,7 +22,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      APP_VERSION: "1.4.2"
+      APP_VERSION: "1.4.3"
 
     steps:
       - uses: actions/checkout@v4

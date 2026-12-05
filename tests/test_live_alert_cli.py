@@ -536,13 +536,75 @@ def test_offline_row_shows_when_it_was_checked():
     assert "vérifié il y a 5 min" in detail
 
 
-def test_error_row_is_reported_as_error():
+def test_error_row_is_reported_as_no_answer():
     from livealert.gui import describe_row
 
-    state, _detail, tag = describe_row(
+    state, detail, tag = describe_row(
         {"user": "foo", "live": False, "errors": 2, "last_error": "ProbeError: WAF"},
         1000.0,
         900,
     )
-    assert state == "erreur"
+    assert state == "pas de réponse"
+    assert "WAF" in detail
     assert tag == "error"
+
+
+def test_live_from_a_previous_run_is_not_shown_as_en_direct():
+    """Le cas exact du 5 décembre : état repris, jamais revérifié."""
+    from livealert.gui import describe_row
+
+    state, detail, tag = describe_row(
+        {
+            "user": "pasteurmennard",
+            "live": True,
+            "room_id": "7715835817534606081",
+            "checked_at": None,
+        },
+        1_800_000_000.0,
+        900,
+    )
+    assert state == "à re-vérifier"
+    assert "pas encore revérifié" in detail
+    assert "7715835817534606081" in detail
+    assert tag == "stale"
+
+
+def test_live_kept_during_a_tiktok_block_says_so():
+    from livealert.gui import describe_row
+
+    now = 1_800_000_000.0
+    state, detail, _tag = describe_row(
+        {
+            "user": "foo",
+            "live": True,
+            "room_id": "42",
+            "checked_at": now - 4000,
+            "errors": 3,
+            "last_error": "bloque: écran de contrôle",
+        },
+        now,
+        900,
+    )
+    assert state == "à re-vérifier"
+    assert "TikTok ne répond pas" in detail
+
+
+def test_diagnostic_explains_a_control_page():
+    from livealert.gui import Window, _probe_verdict
+
+    info = {
+        "pseudo": "pasteurmennard",
+        "url": "https://www.tiktok.com/@pasteurmennard/live",
+        "http": 200,
+        "redirection": "",
+        "taille_page": 1485,
+        "page_de_live": False,
+        "page_de_verification": True,
+        "roomId_dans_le_texte": False,
+        "salle_lue": None,
+        "api_live": "réponse inexploitable (code inconnu ou bloquée)",
+    }
+    text = Window._format_probe(None, "pasteurmennard", info)
+    assert "Verdict           : TikTok refuse la requête" in text
+    assert "ni « hors ligne » ni « en direct »" in text
+    assert _probe_verdict(info).startswith("TikTok refuse")

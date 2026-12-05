@@ -146,9 +146,9 @@ def test_check_alive_false_keeps_user_offline():
 
 
 def test_profile_page_without_room_is_offline():
-    detector, _ = build_detector(
-        {"/@foo/live": FakeResponse(200, "<html>profil normal</html>")}
-    )
+    # Une vraie fiche TikTok fait des dizaines de Ko et ne contient pas de salle.
+    big_page = "<html>" + ("<div class='profil'></div>" * 2000) + "</html>"
+    detector, _ = build_detector({"/@foo/live": FakeResponse(200, big_page)})
     status = detector.check("foo")
     assert status.ok
     assert status.live is False
@@ -228,6 +228,45 @@ def test_http_403_is_reported_as_blocked():
 def test_parse_live_room_handles_empty_input():
     assert parse_live_room("") is None
     assert parse_live_room("<html>rien</html>") is None
+
+
+def test_tiny_page_is_blocked_not_offline():
+    """La page de contrôle de 1,5 Ko vue en vrai ne doit pas dire « hors ligne »."""
+    detector, _ = build_detector(
+        {"/@foo/live": FakeResponse(200, "<html>" + "x" * 1485 + "</html>")}
+    )
+    status = detector.check("foo")
+    assert status.ok is False
+    assert status.kind == "bloque"
+    assert "écran de contrôle" in status.error
+
+
+def test_blocked_page_falls_back_to_the_web_api():
+    """Page filtrée mais API claire : on garde un verdict, sans alerte à tort."""
+    detector, _ = build_detector(
+        {
+            "/@foo/live": FakeResponse(200, "<html>" + "x" * 1485 + "</html>"),
+            "api-live/user/room/": FakeResponse(
+                200,
+                data={
+                    "statusCode": 0,
+                    "data": {
+                        "user": {"roomId": "7461234567890123456"},
+                        "liveRoom": {
+                            "id_str": "7461234567890123456",
+                            "status": 2,
+                            "title": "En direct",
+                            "owner": {"uniqueId": "foo"},
+                        },
+                    },
+                },
+            ),
+        }
+    )
+    status = detector.check("foo")
+    assert status.ok is True
+    assert status.live is True
+    assert status.method == "api"
 
 
 def test_probe_reports_what_the_page_contains():
@@ -422,14 +461,64 @@ def test_api_room_belonging_to_another_user_is_ignored():
     assert detector.room_for_user("foo") is None
 
 
-def test_api_error_status_is_reported():
-    import pytest
-
-    from livealert.detector import NetworkFailure
-
+def test_api_error_status_is_never_read_as_offline():
+    """Un code inconnu (19881005, 19881007…) ne prouve pas « hors ligne »."""
     detector, _ = build_detector({})
     detector.session = FakeSession(
-        {"api-live/user/room/": FakeResponse(200, data={"statusCode": 10221})}
+        {"api-live/user/room/": FakeResponse(200, data={"statusCode": 19881005})}
     )
-    with pytest.raises(NetworkFailure):
-        detector.room_for_user("foo")
+    assert detector.api_state("foo") == ("unknown", None)
+    assert detector.room_for_user("foo") is None
+
+
+def test_api_verdicts_are_live_offline_or_unknown():
+    detector, _ = build_detector({})
+    detector.session = FakeSession(
+        {
+            "api-live/user/room/": FakeResponse(
+                200,
+                data={"statusCode": 0, "data": {"user": {"roomId": None}}},
+            )
+        }
+    )
+    assert detector.api_state("foo") == ("offline", None)
+
+    detector.session = FakeSession(
+        {
+            "api-live/user/room/": FakeResponse(
+                200,
+                data={
+                    "statusCode": 0,
+                    "data": {
+                        "liveRoom": {
+                            "id_str": "7461234567890123456",
+                            "status": 2,
+                            "title": "Culte",
+                            "owner": {"uniqueId": "foo"},
+                        }
+                    },
+                },
+            )
+        }
+    )
+    state, room = detector.api_state("foo")
+    assert state == "live"
+    assert room["room_id"] == "7461234567890123456"
+
+
+def test_real_control_page_and_unknown_api_code_never_claim_offline():
+    """Cas réel du 5 décembre : page de 1 485 octets + API statusCode 19881005."""
+    detector, _ = build_detector(
+        {
+            "/@pasteurmennard/live": FakeResponse(
+                200, "<html>" + "x" * 1485 + "</html>"
+            ),
+            "api-live/user/room/": FakeResponse(
+                200, data={"statusCode": 19881005, "data": None}
+            ),
+        }
+    )
+    status = detector.check("pasteurmennard")
+    assert status.live is False
+    assert status.ok is False  # ni « hors ligne » ni « en direct »
+    assert status.kind == "bloque"

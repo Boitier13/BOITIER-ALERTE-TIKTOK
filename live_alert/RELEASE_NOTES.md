@@ -1,3 +1,31 @@
+**LiveAlert TikTok 1.4.3 — Windows 64 bits**
+
+**Correction de fond : TikTok refuse les requêtes d'une longue liste, et
+LiveAlert le gérait mal.** Un seul refus arrêtait tout le tour : les pseudos
+suivants n'étaient jamais contrôlés et restaient « en attente » indéfiniment.
+C'est ce qui donnait l'impression que la fenêtre ne se renouvelait pas.
+
+- **Un refus ne bloque plus la liste** : le pseudo passe en « pas de réponse »,
+  LiveAlert souffle puis continue avec le suivant. Le tour s'arrête seulement
+  après 4 refus d'affilée (et reprend tout seul, de plus en plus espacé).
+- **Le tour suivant reprend où le précédent s'est arrêté** : les pseudos
+  jamais contrôlés passent en premier. Avec 54 noms, tout le monde finit par
+  être vu même si TikTok filtre.
+- **LiveAlert n'invente plus « hors ligne »** : une page de contrôle
+  (1 500 octets au lieu de 100 000) ou une réponse vide ne prouve rien, la
+  ligne affiche « pas de réponse » — un doute, pas une conclusion.
+- **L'API web sert de secours** quand la page est filtrée : un petit appel
+  JSON suffit souvent à savoir si le créateur est en direct.
+- **Pause entre deux pseudos adaptée à la taille de la liste** (≈ 1 s jusqu'à
+  20 noms, ≈ 2,6 s à 54) : c'est ce qui évitera le blocage au départ.
+- L'en-tête ajoute « N sans réponse » et « TikTok a refusé certains
+  contrôles » quand c'est le cas, au lieu de laisser croire que tout va bien.
+- Le **Diagnostic** termine maintenant par une ligne « Verdict » en français
+  qui explique ce que LiveAlert conclut — ou refuse de conclure.
+
+Conseil si presque tout est « pas de réponse » : ramène la liste à 20–30
+créateurs. Avec 54 noms, TikTok finit toujours par filtrer l'adresse.
+
 **LiveAlert TikTok 1.4.2 — Windows 64 bits**
 
 **Correction importante : la fenêtre ne montre plus le passé comme s'il était

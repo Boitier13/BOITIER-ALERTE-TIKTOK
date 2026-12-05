@@ -89,31 +89,59 @@ def age_text(seconds: float) -> str:
 def describe_row(row: dict, now: float, stale_after: float) -> tuple[str, str, str]:
     """État, détail et couleur d'une ligne, avec l'âge du dernier contrôle.
 
-    Un état vieux (application restée ouverte, tour long, erreurs répétées)
-    ne doit pas être présenté comme l'état *actuel* : c'est ce qui faisait
-    croire que la fenêtre « restait bloquée sur le passé ».
+    Un état vieux (application restée ouverte, tour long, TikTok qui ne
+    répond plus) ne doit jamais être présenté comme l'état *actuel* : c'est
+    ce qui faisait croire que la fenêtre « restait bloquée sur le passé ».
     """
     checked = row.get("checked_at")
     age = None if checked is None else max(0.0, now - float(checked))
     fresh = age is not None and age <= stale_after
+    errors = int(row.get("errors") or 0)
+    problem = (row.get("last_error") or "").split(":", 1)[-1].strip()
 
     if row.get("live"):
         detail = f"salle {row.get('room_id') or '?'}"
         if age is not None:
             detail += f" · vérifié {age_text(age)}"
-        if age is not None and not fresh:
-            return ("à re-vérifier", detail + " — contrôle en retard", "stale")
-        return ("EN DIRECT", detail, "live")
-
-    if row.get("errors"):
-        message = (row.get("last_error") or "").split(":", 1)[-1].strip()
-        return ("erreur", message[:70], "error")
+        if fresh:
+            return ("EN DIRECT", detail, "live")
+        if errors:
+            reason = "TikTok ne répond pas"
+        elif age is None:
+            reason = "pas encore revérifié"
+        else:
+            reason = "contrôle en retard"
+        return ("à re-vérifier", f"{detail} — {reason}", "stale")
 
     if age is None:
+        if errors:
+            return ("pas de réponse", problem[:70], "error")
         return ("en attente", "pas encore vérifié", "idle")
+
+    if errors:
+        detail = f"{problem} · dernier contrôle {age_text(age)}" if problem else problem
+        return ("pas de réponse", detail[:80] or "TikTok ne répond pas", "error")
+
     if not fresh:
         return ("à re-vérifier", f"dernier contrôle {age_text(age)}", "stale")
+
     return ("hors ligne", f"vérifié {age_text(age)}", "idle")
+
+
+def _probe_verdict(info: dict) -> str:
+    """Ce que LiveAlert conclut du diagnostic, en une phrase."""
+    if info.get("erreur"):
+        return "aucun état inventé : on réessaiera au tour suivant"
+    if info.get("page_de_verification") or (info.get("taille_page") or 0) < 30_000:
+        return (
+            "TikTok refuse la requête (page de contrôle) : "
+            "LiveAlert ne dit donc ni « hors ligne » ni « en direct »"
+        )
+    if info.get("salle_lue"):
+        return "la page contient la salle du créateur, verdict fiable"
+    if info.get("page_de_live"):
+        return "fiche complète reçue : « hors ligne » est fiable"
+    return "page incomplète : aucun état inventé"
 
 
 def format_removal_question(names: list[str]) -> str:
@@ -368,16 +396,24 @@ class Window:
             else:
                 parts.append("contrôle imminent")
 
-        never = sum(1 for row in rows if row.get("checked_at") is None)
+        never = sum(
+            1 for row in rows if row.get("checked_at") is None and not row.get("errors")
+        )
+        failing = sum(1 for row in rows if row.get("errors"))
         ages = [
             time.time() - float(row["checked_at"])
             for row in rows
             if row.get("checked_at") is not None
         ]
         if never:
-            parts.append(f"{never} en attente de premier contrôle")
-        elif ages and max(ages) > self._stale_after():
+            parts.append(f"{never} en attente")
+        if failing:
+            parts.append(f"{failing} sans réponse")
+        if not never and not failing and ages and max(ages) > self._stale_after():
             parts.append(f"dernier contrôle réussi {age_text(max(ages))}")
+        summary = getattr(self.monitor, "last_summary", None)
+        if summary is not None and getattr(summary, "blocked", False):
+            parts.append("TikTok a refusé certains contrôles")
         self.status_var.set("  ·  ".join(parts))
         self.pause_button.configure(
             text="Reprendre" if self.monitor.is_paused else "Mettre en pause"
@@ -940,6 +976,7 @@ class Window:
                 )
             else:
                 lines.append(f"API web (salle)   : {api}")
+            lines.append(f"Verdict           : {_probe_verdict(info)}")
         lines.extend(
             [
                 "",

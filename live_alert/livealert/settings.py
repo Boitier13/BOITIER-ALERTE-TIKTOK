@@ -160,11 +160,17 @@ class Config:
             int(self.check_interval_seconds), self.min_interval_seconds(channel_count)
         )
 
-    def between_requests_delay(self) -> float:
-        """Pause à respecter entre deux pseudos (secondes)."""
-        return self.request_delay_seconds + random.uniform(
-            0, self.request_delay_jitter_seconds
-        )
+    def between_requests_delay(self, channel_count: int | None = None) -> float:
+        """Pause à respecter entre deux pseudos (secondes).
+
+        Plus la liste est longue, plus on étale les requêtes : c'est ce qui
+        évite de déclencher la protection de TikTok (réponses vides, pages
+        de contrôle) au bout de quelques noms.
+        """
+        base = float(self.request_delay_seconds)
+        if channel_count and channel_count > 20:
+            base = max(base, min(3.0, base + (channel_count - 20) * 0.05))
+        return base + random.uniform(0, self.request_delay_jitter_seconds)
 
     def to_dict(self) -> dict:
         return {key: getattr(self, key) for key in DEFAULT_CONFIG}

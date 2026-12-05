@@ -37,6 +37,11 @@ ACTIVE_STATUSES = {"2", "3"}
 PAGE_TIMEOUT = (8, 15)
 API_TIMEOUT = (6, 10)
 
+# Une vraie fiche TikTok pèse des dizaines de Ko. En dessous, c'est un écran
+# de contrôle ou une réponse vide : cela ne prouve pas que le créateur est
+# hors ligne (c'est l'erreur qui faisait annoncer « hors ligne » à tort).
+MIN_PAGE_BYTES = 30_000
+
 # Marqueurs des pages de blocage / vérification de TikTok.
 WAF_MARKERS = (
     "please wait",
@@ -275,13 +280,8 @@ class LiveDetector:
         room = rooms[0]
         return bool(isinstance(room, dict) and room.get("alive"))
 
-    def room_for_user(self, user: str) -> dict | None:
-        """Salle LIVE actuelle d'un pseudo selon l'API web de TikTok.
-
-        C'est l'appel que fait le lecteur du site : une petite réponse JSON,
-        sans cookie ni clé. ``None`` = pas en direct. Lève ``NetworkFailure``
-        si la réponse n'est pas exploitable (on garde alors l'avis de la page).
-        """
+    def _api_payload(self, user: str) -> dict:
+        """Charge utile JSON de l'API web pour un pseudo."""
         params = dict(API_LIVE_PARAMS)
         params["uniqueId"] = user
         response = self._get(
@@ -301,17 +301,41 @@ class LiveDetector:
         status_code = data.get("statusCode", data.get("status_code"))
         payload = data.get("data")
         if payload is None and status_code not in (0, None):
+            # Code inconnu (19881005, 19881007…) : TikTok ne dit pas
+            # clairement « pas en direct », donc on ne conclut rien.
             raise NetworkFailure(f"API LIVE: statusCode {status_code}")
         if not isinstance(payload, dict):
             payload = {}
+        return payload
+
+    def api_state(self, user: str) -> tuple[str, dict | None]:
+        """Avis de l'API web : ``("live"|"offline"|"unknown", salle)``.
+
+        C'est le filet de secours quand la page est bloquée : une seule petite
+        requête JSON, et elle passe souvent là où la page est filtrée.
+        """
+        try:
+            payload = self._api_payload(user)
+        except Exception as exc:
+            self.log.debug(f"@{user}: API LIVE injoignable ({exc!r})")
+            return "unknown", None
+
+        if not payload:
+            return "unknown", None  # réponse vide : on ne conclut rien
 
         room = payload.get("liveRoom") or payload.get("live_room")
         if not isinstance(room, dict) or not room:
-            return None
+            # TikTok ne donne pas de salle : « hors ligne » seulement s'il
+            # décrit bien le créateur (sinon on ne sait pas).
+            user_obj = payload.get("user")
+            if isinstance(user_obj, dict):
+                if not (user_obj.get("roomId") or user_obj.get("room_id")):
+                    return "offline", None
+            return "unknown", None
 
         status = room.get("status")
         if status is not None and str(status) not in ACTIVE_STATUSES:
-            return None
+            return "offline", None
 
         owner = room.get("owner") if isinstance(room.get("owner"), dict) else {}
         owner_uid = ""
@@ -320,7 +344,7 @@ class LiveDetector:
                 owner_uid = owner[key].lstrip("@").lower()
                 break
         if owner_uid and owner_uid != user.lstrip("@").lower():
-            return None  # salle recommandée d'un autre créateur
+            return "unknown", None  # salle recommandée d'un autre créateur
 
         room_id = (
             room.get("id_str")
@@ -329,12 +353,17 @@ class LiveDetector:
             or room.get("id")
         )
         if not room_id:
-            raise NetworkFailure("API LIVE: salle sans identifiant")
-        return {
+            return "unknown", None
+        return "live", {
             "room_id": str(room_id),
             "title": _clean_title(room.get("title")),
             "status": str(status) if status is not None else None,
         }
+
+    def room_for_user(self, user: str) -> dict | None:
+        """Salle LIVE actuelle d'un pseudo (``None`` = rien de sûr)."""
+        state, room = self.api_state(user)
+        return room if state == "live" else None
 
     def _api_says_live(self, user: str) -> LiveStatus | None:
         """Second avis avant de conclure « hors ligne »."""
@@ -397,6 +426,11 @@ class LiveDetector:
 
         room = parse_live_room(page, user)
         if room is None:
+            if len(page) < MIN_PAGE_BYTES:
+                raise WafBlocked(
+                    f"TikTok renvoie un écran de contrôle ({len(page)} octets) "
+                    "au lieu de la fiche du créateur."
+                )
             return self._offline(user, "page")
 
         room_id = room["room_id"]
@@ -519,10 +553,13 @@ class LiveDetector:
 
         room = parse_live_room(page, user)
         info["salle_lue"] = room
-        try:
-            info["api_live"] = self.room_for_user(user) or "aucune salle (hors ligne)"
-        except DetectorError as exc:
-            info["api_live"] = f"erreur: {exc}"
+        verdict, api_room = self.api_state(user)
+        if verdict == "live" and api_room:
+            info["api_live"] = api_room
+        elif verdict == "offline":
+            info["api_live"] = "aucune salle (hors ligne)"
+        else:
+            info["api_live"] = "réponse inexploitable (code inconnu ou bloquée)"
         if room:
             try:
                 info["check_alive"] = self.alive_by_room_id(room["room_id"])
@@ -530,9 +567,9 @@ class LiveDetector:
                 info["check_alive"] = f"erreur: {exc}"
         return info
 
-    def pause_between(self) -> None:
+    def pause_between(self, count: int | None = None) -> None:
         """Pause respectueuse entre deux pseudos."""
-        time.sleep(self.config.between_requests_delay())
+        time.sleep(self.config.between_requests_delay(count))
 
     # -- point d'entrée ---------------------------------------------------
 
@@ -546,6 +583,25 @@ class LiveDetector:
         except Exception as exc:  # garde-fou : rien ne doit arrêter la boucle
             self.log.debug(f"@{user}: erreur inattendue ({exc!r})")
             page_error = NetworkFailure(f"{type(exc).__name__}: {exc}")
+
+        # La page n'a rien donné : l'API web est le filet le plus léger.
+        if page_error.kind in ("bloque", "reseau"):
+            try:
+                self.pause_between()
+            except Exception:
+                pass
+            state, room = self.api_state(user)
+            if state == "live":
+                self.log.info(f"@{user}: page filtrée, l'API dit EN DIRECT.")
+                return LiveStatus(
+                    user=user,
+                    live=True,
+                    room_id=room.get("room_id") if room else None,
+                    title=room.get("title") if room else None,
+                    method="api",
+                )
+            if state == "offline":
+                return LiveStatus(user=user, live=False, method="api")
 
         fallback = self._check_from_tikrec(user)
         if fallback is not None:

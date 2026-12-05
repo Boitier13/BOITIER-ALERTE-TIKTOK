@@ -540,10 +540,10 @@ l'information :
 | Ce que tu lis | Ce que ça veut dire |
 | --- | --- |
 | `EN DIRECT` + « vérifié il y a 2 min » | c'est vrai, vérifié récemment |
-| `à re-vérifier` | le dernier contrôle réussi date de plus de 15 min (ou le tour est long, ou les requêtes échouent) : LiveAlert ne prétend pas que c'est encore vrai |
-| `en attente` + « pas encore vérifié » | LiveAlert vient de démarrer : le premier tour n'est pas encore passé sur ce pseudo |
+| `à re-vérifier` | le dernier contrôle réussi date de plus de 15 min, ou TikTok ne répond plus : LiveAlert ne prétend pas que c'est encore vrai |
+| `en attente` + « pas encore vérifié » | LiveAlert vient de démarrer (ou le tour n'est pas encore arrivé à ce pseudo) |
 | `hors ligne` + « vérifié il y a 5 min » | contrôlé, rien en cours |
-| `erreur` | TikTok n'a pas répondu correctement ; la ligne garde son ancien état et le dit |
+| `pas de réponse` | TikTok a refusé ou n'a pas répondu (page de contrôle, coupure). LiveAlert **n'en déduit pas** « hors ligne » : c'est un doute, pas une conclusion |
 
 En haut, la ligne d'état donne l'avancement réel : **« vérification en cours :
 12 sur 54 »** pendant un tour, et sinon **« prochain contrôle dans X min »**.
@@ -554,6 +554,37 @@ suivant si le direct continue.
 
 Astuce : le bouton **« Vérifier maintenant »** relance un tour tout de suite
 et fait passer les lignes en « vérification en cours » une par une.
+
+### Beaucoup de « pas de réponse » / « TikTok a refusé certains contrôles »
+
+C'est le cas quand la liste est longue. TikTok ne répond plus à une adresse
+qui enchaîne les demandes : il renvoie une petite page de contrôle
+(1 500 octets au lieu de 100 000) au lieu de la fiche du créateur.
+
+Depuis la version **1.4.3** :
+
+- **un refus n'arrête plus tout le tour.** Le pseudo concerné est mis en
+  « pas de réponse » et LiveAlert passe au suivant ;
+- **le tour suivant reprend là où ça s'est arrêté** : les pseudos jamais
+  contrôlés passent en premier, donc tout le monde finit par être vu ;
+- **la pause entre deux pseudos s'allonge** avec le nombre de noms
+  (≈ 1 s jusqu'à 20 noms, ≈ 2,6 s à 54 noms) ;
+- **l'API web sert de secours** quand la page est filtrée : une petite
+  requête JSON qui dit souvent ce que la page refuse de dire ;
+- LiveAlert **n'invente pas** « hors ligne » quand la page est un écran de
+  contrôle : la ligne reste en « pas de réponse » ou « à re-vérifier ».
+
+Si presque toutes les lignes passent en « pas de réponse » en même temps,
+c'est ton adresse IP qui est filtrée pendant un moment. Deux choses à faire :
+
+1. **Réduire la liste** (20 à 30 créateurs) : c'est ce qui calme TikTok le
+   plus vite, sans rien perdre en pratique.
+2. **Attendre** : LiveAlert espace tout seul les tentatives (1 min, 2 min,
+   4 min… jusqu'à 30 min) puis reprend normalement, sans redémarrer.
+
+Le bouton **« Diagnostic »** sur une ligne en « pas de réponse » donne la
+preuve : « Taille de la page : 1485 octets » + « Page de contrôle : oui »
+veut dire que c'est TikTok qui refuse, pas LiveAlert qui rate.
 
 ### Rien ne se passe, aucun pseudo vérifié
 

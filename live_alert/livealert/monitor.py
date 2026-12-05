@@ -20,6 +20,11 @@ from livealert.settings import (
 
 PAUSE_STEP_SECONDS = 5
 MAX_BACKOFF_LEVEL = 5
+# Un blocage de TikTok ne doit pas arrêter tout le tour : on saute le pseudo
+# concerné (il repassera au tour suivant) et on continue. Au-delà de ce
+# nombre de blocages d'affilée, inutile d'insister.
+MAX_BLOCKS_PER_CYCLE = 4
+BLOCK_PAUSE_SECONDS = 15.0
 
 
 @dataclass
@@ -104,6 +109,9 @@ class Monitor:
 
         self._backoff_level = 0
         self._first_cycle = True
+        # Rotation d'un tour à l'autre : si un tour est écourté par un blocage,
+        # le suivant commence par les pseudos jamais atteints.
+        self._rotation = 0
         self.in_cycle = False
         self.cycle_index = 0
         self.cycle_total = 0
@@ -201,10 +209,10 @@ class Monitor:
                 kind="erreur",
             )
 
-    def _pause_between(self) -> None:
+    def _pause_between(self, count: int | None = None) -> None:
         if self._stop.is_set():
             return
-        self.sleeper(self.config.between_requests_delay())
+        self.sleeper(self.config.between_requests_delay(count))
 
     def _enter_backoff(self) -> None:
         self._backoff_level = min(self._backoff_level + 1, MAX_BACKOFF_LEVEL)
@@ -294,6 +302,9 @@ class Monitor:
         """Un tour complet de surveillance (bloquant)."""
         self.reload_channels()
         users = list(self.channels)
+        if users and self._rotation:
+            offset = self._rotation % len(users)
+            users = users[offset:] + users[:offset]
         summary = CycleSummary(total=len(users), started_at=time.time())
         first_cycle = self._first_cycle
         self.cycle_total = len(users)
@@ -310,6 +321,8 @@ class Monitor:
             self._first_cycle = False
             return summary
 
+        blocks = 0
+
         for index, user in enumerate(users):
             if self._stop.is_set() or self._paused:
                 break
@@ -324,8 +337,15 @@ class Monitor:
                 summary.errors += 1
             if status.kind == "bloque":
                 summary.blocked = True
-                self._enter_backoff()
-                break
+                blocks += 1
+                if blocks >= MAX_BLOCKS_PER_CYCLE:
+                    self.log.warning(
+                        f"TikTok bloque {blocks} contrôles d'affilée : "
+                        "tour écourté, les pseudos suivants passeront au tour d'après."
+                    )
+                    break
+                # On souffle un peu, puis on continue avec le pseudo suivant.
+                self.sleeper(BLOCK_PAUSE_SECONDS)
             elif status.ok:
                 self._register_success()
 
@@ -336,7 +356,14 @@ class Monitor:
                     pass
 
             if index < len(users) - 1:
-                self._pause_between()
+                self._pause_between(len(users))
+
+        if blocks >= MAX_BLOCKS_PER_CYCLE:
+            # Trop de refus d'affilée : on laisse TikTok tranquille un moment.
+            self._enter_backoff()
+
+        if users:
+            self._rotation = (self._rotation + summary.checked) % len(users)
 
         summary.duration = time.time() - summary.started_at
         self.in_cycle = False
