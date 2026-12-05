@@ -1,0 +1,12 @@
+# Bibliotheques necessaires a LiveAlert (installees par 1-Installer.bat).
+# Aucune cle, aucun compte, aucun service payant : tout est local.
+
+pystray>=0.19.5
+Pillow>=10.0.0
+winotify>=1.1.0
+requests>=2.31.0
+
+# Optionnel mais recommande : curl_cffi imite l'empreinte TLS de Chrome,
+# ce qui reduit les blocages de TikTok. 1-Installer.bat l'essaie a part
+# pour que son echec eventuel ne bloque pas le reste de l'installation.
+# curl_cffi>=0.7.0

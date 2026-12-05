@@ -1,0 +1,26 @@
+﻿LiveAlert TikTok — version Windows (.exe)
+========================================
+
+1. Double-clique sur LiveAlert.exe.
+   Si Windows affiche « Windows a protégé votre PC » :
+   clique sur « Informations complémentaires », puis « Exécuter quand même ».
+
+2. Une fenêtre s'ouvre. Ajoute tes créateurs :
+   - « Coller une liste… » pour coller la page Abonnements de TikTok,
+   - ou tape un pseudo dans le champ du bas, puis Entrée.
+
+3. Referme la fenêtre si tu veux : la surveillance continue.
+   Pour la rouvrir : clic droit sur l'icône près de l'horloge
+   (flèche ^ à côté de l'heure)  ->  « Ouvrir la fenêtre ».
+
+4. Bouton « Tester la notification » : tu dois voir un toast en bas à droite.
+   S'il ne s'affiche pas : Paramètres Windows -> Système ->
+   « Assistance à la concentration » -> Désactivée, et notifications activées.
+
+5. Coche « Démarrer avec Windows » pour que LiveAlert se lance tout seul.
+
+Emplacement conseillé : un dossier à toi, par exemple C:\LiveAlert
+Les fichiers channels.txt (ta liste), config.json (réglages) et
+livealert.log (journal) sont créés à côté de l'exécutable. Ne les supprime pas.
+
+Aucun mot de passe, aucune clé, aucun service payant.
